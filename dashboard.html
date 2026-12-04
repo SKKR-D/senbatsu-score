@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>大会ダッシュボード｜選抜用スコアシステム</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&family=Inter:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+  .res-w { color: var(--own); font-weight: 700; } .res-l { color: var(--opp); font-weight: 700; }
+  .ml { font-size: 12px; color: var(--dim); }
+</style>
+</head>
+<body>
+<div class="topbar"><div class="row"><a class="icon-btn" href="index.html" aria-label="トップへ戻る">戻る</a><h1>大会ダッシュボード</h1></div>
+  <div class="row"><button class="btn small" id="printBtn">印刷・PDF</button></div></div>
+<div class="wrap wide stack">
+  <div id="loading" class="muted">読み込んでいます…</div>
+  <div id="controls" class="grid2 no-print hidden">
+    <div><label class="label" for="tour">大会</label><select class="field" id="tour"></select></div>
+    <div><label class="label" for="gender">性別</label><select class="field" id="gender"><option value="">男女すべて</option><option>男子</option><option>女子</option></select></div>
+  </div>
+  <div id="result" class="stack"></div>
+</div>
+
+<script src="common.js"></script>
+<script src="analysis-core.js"></script>
+<script src="report.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+let DB = null, MASTER = null;
+
+function pick(o, f) { const s = STA.analyze(DB, o, f); return s; }
+
+function render() {
+  const tid = $('tour').value, gender = $('gender').value;
+  localStorage.setItem('stsc_dash', JSON.stringify({ tid, gender }));
+  const filter = { period: { mode: 'tours', tours: [tid] }, gender };
+  const t = DB.tours[tid] || {};
+  const own = pick({ kind: 'own', ids: [], label: REP.team() }, filter);
+  const opp = pick({ kind: 'oppAll', ids: [], label: '対戦相手' }, filter);
+  let h = '<div class="card"><div style="font-size:18px;font-weight:700">' + esc(t['大会名'] || '') + (gender ? '（' + esc(gender) + '）' : '') + '</div><div class="muted">' +
+    esc([t['開始日'] + (t['終了日'] && t['終了日'] !== t['開始日'] ? '〜' + t['終了日'] : ''), t['会場'], t['種別']].filter(Boolean).join('　')) + '</div></div>';
+  if (!own.matches.length) { $('result').innerHTML = h + '<div class="card muted">この大会の試合はまだありません</div>'; return; }
+
+  const k = (label, val, sub) => '<div class="kpi"><span>' + label + '</span><b>' + val + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>';
+  h += '<div class="kpis">' +
+    k('試合', own.matches.length, own.win + '勝' + own.lose + '敗') +
+    k('勝率', STA.pct(own.win, own.win + own.lose), '') +
+    k('ゲーム取得率', STA.pct(own.games.w, own.games.t), own.games.w + '/' + own.games.t) +
+    k('ポイント取得率', STA.pct(own.points.w, own.points.t), own.points.w + '/' + own.points.t) +
+    k('1stが入った割合', STA.pct(own.firstIn, own.served), own.firstIn + '/' + own.served) +
+    k('決め球 P / ミス M', own.P + ' / ' + own.M, 'P−M ' + (own.P - own.M > 0 ? '+' : '') + (own.P - own.M)) + '</div>';
+
+  // ペア（シングルスは１人）ごと
+  const groups = {};
+  own.matches.forEach((x) => {
+    const m = x.m;
+    const ids = (m.single ? ['自A'] : ['自A', '自B']).filter((s) => m.slots[s]).map((s) => m.slots[s].id).sort();
+    const key = (m.single ? 'S:' : 'D:') + ids.join(',');
+    if (!groups[key]) groups[key] = { ids, single: m.single, names: (m.single ? ['自A'] : ['自A', '自B']).map((s) => m.slots[s] ? m.slots[s].name : '').join('・'), list: [] };
+    groups[key].list.push(x);
+  });
+  h += '<div class="card"><b>ペアの成績</b><div class="tablebox"><table class="tbl"><thead><tr><th>ペア</th><th class="n">勝敗</th><th class="n">ゲーム取得率</th><th class="n">ポイント取得率</th><th class="n">1st</th><th class="n">P</th><th class="n">M</th><th>試合</th></tr></thead><tbody>';
+  Object.values(groups).sort((a, b) => b.list.length - a.list.length).forEach((g) => {
+    const s = g.single ? pick({ kind: 'player', ids: g.ids, label: g.names }, Object.assign({ type: 'S' }, filter)) : pick({ kind: 'pair', ids: g.ids, label: g.names }, filter);
+    const link = g.single ? 'analysis.html?player=' + encodeURIComponent(g.ids[0]) : 'analysis.html?pair=' + encodeURIComponent(g.ids.join(','));
+    h += '<tr><td><a href="' + link + '&tour=' + encodeURIComponent(tid) + '"><b>' + esc(g.names) + '</b></a>' + (g.single ? '<div class="ml">シングルス</div>' : '') + '</td>' +
+      '<td class="n">' + s.win + '勝' + s.lose + '敗</td><td class="n">' + STA.rate(s.games) + '</td><td class="n">' + STA.rate(s.points) + '</td><td class="n">' + STA.ratio(s.firstIn, s.served) + '</td><td class="n">' + s.P + '</td><td class="n">' + s.M + '</td><td>' +
+      g.list.map((x) => '<div class="ml"><a href="matches.html?id=' + encodeURIComponent(x.m.id) + '">' + esc(x.m.round || '') + ' 対 ' + esc(REP.sideNames(x.m, '相')) + '（' + esc(x.m.oppTeam) + '）</a> <span class="' + (x.won ? 'res-w' : 'res-l') + '">' + esc(x.m.score) + '</span></div>').join('') + '</td></tr>';
+  });
+  h += '</tbody></table></div></div>';
+
+  // 選手ごと
+  const pids = {};
+  own.matches.forEach((x) => (x.m.single ? ['自A'] : ['自A', '自B']).forEach((s) => { if (x.m.slots[s]) pids[x.m.slots[s].id] = x.m.slots[s]; }));
+  h += '<div class="card"><b>選手の成績</b><div class="tablebox"><table class="tbl"><thead><tr><th>選手</th><th class="n">試合</th><th class="n">勝敗</th><th class="n">P</th><th class="n">M</th><th class="n">P−M</th><th class="n">1st</th><th class="n">DF</th><th class="n">SA</th><th class="n">RA</th><th class="n">Rm</th><th class="n">2Rm</th></tr></thead><tbody>';
+  Object.keys(pids).map((id) => pick({ kind: 'player', ids: [id], label: pids[id].name }, filter))
+    .sort((a, b) => (Number(DB.players[a.subject.ids[0]] && DB.players[a.subject.ids[0]]['番号']) || 999) - (Number(DB.players[b.subject.ids[0]] && DB.players[b.subject.ids[0]]['番号']) || 999))
+    .forEach((s) => {
+      const id = s.subject.ids[0], d = s.P - s.M;
+      const pos = Object.keys(s.people[id] ? s.people[id].pos : {}).join('・');
+      h += '<tr><td><a href="analysis.html?player=' + encodeURIComponent(id) + '&tour=' + encodeURIComponent(tid) + '"><b>' + esc(s.subject.label) + '</b></a>' + (pos ? '<div class="ml">' + esc(pos) + '</div>' : '') + '</td><td class="n">' + s.matches.length + '</td><td class="n">' + s.win + '勝' + s.lose + '敗</td><td class="n">' + s.P + '</td><td class="n">' + s.M + '</td><td class="n">' + (d > 0 ? '+' : '') + d + '</td><td class="n">' + STA.ratio(s.firstIn, s.served) +
+        '</td><td class="n">' + s.DF + '</td><td class="n">' + s.SA + '</td><td class="n">' + s.RA + '</td><td class="n">' + s.Rm1 + '</td><td class="n">' + s.Rm2 + '</td></tr>';
+    });
+  h += '</tbody></table></div></div>';
+
+  h += '<h2 class="sec">チームの傾向（対戦相手と比べて）</h2>';
+  h += '<div class="card"><div class="muted">率のあとのかっこは（取った数／全体の数）</div>' + REP.compare([own, opp]) + '</div>';
+  h += REP.breakdowns([own, opp]);
+  h += '<div class="card"><b>得点・失点への関わり（' + esc(REP.team()) + '）</b>' + REP.involvement(own) + '</div>';
+  h += '<div class="card"><b>陣形別の成績</b>' + REP.forms(own) + '</div>';
+  h += '<div class="card"><b>試合一覧</b>' + REP.matchList(own) + '</div>';
+  h += '<div class="row no-print" style="flex-wrap:wrap"><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none;color:var(--ink)" href="analysis.html?team=own&tour=' + encodeURIComponent(tid) + '">この大会をくわしく分析する</a><button class="btn" id="csvPts">ポイントの記録をCSVで保存</button></div>';
+  $('result').innerHTML = h;
+  $('csvPts').onclick = () => REP.pointsCsv([own], (t['大会名'] || '大会') + '_ポイント記録.csv');
+}
+
+async function init() {
+  if (!requirePass()) return;
+  try { const d = await REP.load(); DB = d.db; MASTER = d.master; }
+  catch (e) { if (e.auth) { location.href = 'index.html'; return; } $('loading').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; return; }
+  const count = {};
+  DB.matches.forEach((m) => { count[m.tourId] = (count[m.tourId] || 0) + 1; });
+  const tours = MASTER.tournaments.slice().sort((a, b) => String(b['開始日']).localeCompare(String(a['開始日'])));
+  if (!tours.length) { $('loading').textContent = '大会が登録されていません。「選手・大会の登録」から登録してください。'; return; }
+  $('tour').innerHTML = tours.map((t) => '<option value="' + esc(t['大会ID']) + '">' + esc(t['大会名']) + '（' + (count[t['大会ID']] || 0) + '試合）</option>').join('');
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem('stsc_dash') || '{}'); } catch (e) {}
+  const q = new URLSearchParams(location.search);
+  const want = q.get('tour') || saved.tid;
+  if (want && DB.tours[want]) $('tour').value = want;
+  else { const withM = tours.filter((t) => count[t['大会ID']])[0]; if (withM) $('tour').value = withM['大会ID']; }
+  $('gender').value = saved.gender || '';
+  $('loading').classList.add('hidden');
+  $('controls').classList.remove('hidden');
+  $('tour').onchange = render; $('gender').onchange = render;
+  $('printBtn').onclick = () => window.print();
+  render();
+}
+init();
+</script>
+</body>
+</html>
