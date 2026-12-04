@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>試合一覧｜選抜用スコアシステム</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&family=Inter:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+  .match { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px; background: #fff; border: 1px solid var(--line); border-radius: 14px; cursor: pointer; width: 100%; text-align: left; }
+  .match .sub { font-size: 12px; color: var(--dim); }
+  .res { font-size: 22px; font-weight: 700; }
+  .win { color: var(--own); } .lose { color: var(--opp); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  th { font-size: 11px; color: var(--dim); font-weight: 700; }
+  .gtitle { font-weight: 700; font-size: 13px; margin: 12px 0 2px; }
+  .tablebox { overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="topbar"><div class="row"><a class="icon-btn" href="index.html" aria-label="トップへ戻る" id="back">戻る</a><h1 id="title">試合一覧</h1></div></div>
+<div class="wrap stack">
+  <div id="listView" class="stack">
+    <div><label class="label" for="tour">大会</label><select class="field" id="tour"></select></div>
+    <div id="list" class="stack"><div class="muted">読み込んでいます…</div></div>
+  </div>
+  <div id="detailView" class="stack hidden"></div>
+</div>
+
+<script src="common.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const team = localStorage.getItem(TEAM_KEY) || '自チーム';
+
+function names(m, side) {
+  const a = m[side + 'A_氏名'], b = m[side + 'B_氏名'];
+  return m['種目'] === 'シングルス' ? a : a + '・' + b;
+}
+
+async function loadList() {
+  $('list').innerHTML = '<div class="muted">読み込んでいます…</div>';
+  try {
+    const list = await api('listMatches', { tournamentId: $('tour').value });
+    if (!list.length) { $('list').innerHTML = '<div class="muted">まだ試合がありません</div>'; return; }
+    $('list').innerHTML = list.map((m) =>
+      '<button class="match" data-id="' + esc(m['試合ID']) + '"><div style="min-width:0"><div class="sub">' + esc([m['日付'], m['大会名'], m['回戦'], m['性別'] + m['種目']].filter(Boolean).join('　')) + '</div>' +
+      '<b>' + esc(names(m, '自')) + '</b><div class="sub">対 ' + esc(names(m, '相')) + '（' + esc(m['相A_所属']) + '）</div></div>' +
+      '<div style="text-align:right"><div class="res num ' + (m['結果'] === '勝' ? 'win' : 'lose') + '">' + esc(m['ゲームカウント']) + '</div><div class="sub">' + esc(m['結果']) + '</div></div></button>').join('');
+    $('list').querySelectorAll('[data-id]').forEach((b) => { b.onclick = () => openMatch(b.dataset.id); });
+  } catch (e) {
+    if (e.auth) { location.href = 'index.html'; return; }
+    $('list').innerHTML = '<div class="err">' + esc(e.message) + '</div>';
+  }
+}
+
+/** 選手ごとの合計（ポイント・ミス・1stの入った割合） */
+function playerTotals(m, points) {
+  const slots = m['種目'] === 'シングルス' ? ['自A', '相A'] : ['自A', '自B', '相A', '相B'];
+  return slots.map((s) => {
+    const own = points.filter((p) => p['選手枠'] === s);
+    const served = points.filter((p) => p['サーバー'] === s);
+    const firstIn = served.filter((p) => p['1st'] === '○').length;
+    return { slot: s, name: m[s + '_氏名'], P: own.filter((p) => p['欄'] === 'P').length, M: own.filter((p) => p['欄'] === 'M').length,
+      first: served.length ? Math.round(firstIn / served.length * 100) + '%（' + firstIn + '/' + served.length + '）' : '―' };
+  });
+}
+
+async function openMatch(id) {
+  $('listView').classList.add('hidden');
+  $('detailView').classList.remove('hidden');
+  $('detailView').innerHTML = '<div class="muted">読み込んでいます…</div>';
+  $('back').onclick = (e) => { e.preventDefault(); $('detailView').classList.add('hidden'); $('listView').classList.remove('hidden'); $('back').onclick = null; $('title').textContent = '試合一覧'; };
+  $('title').textContent = '試合の記録';
+  window.scrollTo(0, 0);
+  try {
+    const d = await api('getMatch', { id });
+    const m = d.match;
+    let h = '<div class="card stack" style="text-align:center"><div class="muted">' + esc([m['日付'], m['大会名'], m['回戦'], m['性別'] + m['種目'], m['試合形式'] + 'ゲームマッチ'].filter(Boolean).join('　')) + '</div>' +
+      '<b>' + esc(names(m, '自')) + '（' + esc(team) + '）</b><div class="muted">対</div><b>' + esc(names(m, '相')) + '（' + esc(m['相A_所属']) + '）</b>' +
+      '<div class="res num ' + (m['結果'] === '勝' ? 'win' : 'lose') + '" style="font-size:36px">' + esc(m['ゲームカウント']) + '</div><div>' + esc(m['結果']) +
+      '　' + d.games.map((g) => g['自ポイント'] + '-' + g['相ポイント']).join('　') + '</div>' +
+      (m['自_陣形'] || m['相_陣形'] ? '<div class="muted">陣形：' + esc(m['自_陣形'] || '―') + '／相手 ' + esc(m['相_陣形'] || '―') + '</div>' : '') +
+      (m['メモ'] ? '<div class="muted">' + esc(m['メモ']) + '</div>' : '') + '</div>';
+    h += '<div class="card"><b>選手ごとの合計</b><div class="tablebox"><table><thead><tr><th>選手</th><th>ポイント</th><th>ミス</th><th>1stが入った割合</th></tr></thead><tbody>' +
+      playerTotals(m, d.points).map((t) => '<tr><td><b style="color:' + (t.slot[0] === '自' ? 'var(--own)' : 'var(--opp)') + '">' + t.slot + '</b> ' + esc(t.name) + '</td><td class="num">' + t.P + '</td><td class="num">' + t.M + '</td><td class="num">' + t.first + '</td></tr>').join('') +
+      '</tbody></table></div></div>';
+    h += '<div class="card"><b>ポイントの記録</b>';
+    d.games.forEach((g) => {
+      const pts = d.points.filter((p) => p['ゲーム番号'] === g['ゲーム番号']).sort((a, b) => Number(a['ポイント番号']) - Number(b['ポイント番号']));
+      h += '<div class="gtitle">第' + esc(g['ゲーム番号']) + 'ゲーム' + (g['ファイナル'] ? '（ファイナル）' : '') + '　' + esc(g['自ポイント'] + '-' + g['相ポイント']) + '</div>';
+      h += '<div class="tablebox"><table><thead><tr><th>カウント</th><th>サーブ</th><th>1st</th><th>選手</th><th>欄</th><th>記号</th><th>メモ</th></tr></thead><tbody>' +
+        pts.map((p) => '<tr><td class="num"><b>' + esc(p['ゲーム内スコア']) + '</b></td><td>' + esc(p['サーバー']) + '</td><td>' + esc(p['1st']) + '</td><td style="color:' + ((p['選手枠'] || p['得点側'])[0] === '自' ? 'var(--own)' : 'var(--opp)') + ';font-weight:700">' + esc(p['選手枠'] || p['得点側'] + 'の得点') + '</td><td>' + esc(p['欄']) + '</td><td>' + esc(p['記入どおり']) + '</td><td class="muted">' + esc(p['メモ']) + '</td></tr>').join('') +
+        '</tbody></table></div>';
+    });
+    h += '</div>';
+    $('detailView').innerHTML = h;
+  } catch (e) {
+    $('detailView').innerHTML = '<div class="err">' + esc(e.message) + '</div>';
+  }
+}
+
+async function init() {
+  if (!requirePass()) return;
+  let master = null;
+  try { master = JSON.parse(localStorage.getItem('stsc_master') || 'null'); } catch (e) {}
+  try { const r = await api('master'); master = r.data || r; localStorage.setItem('stsc_master', JSON.stringify(master)); } catch (e) { if (e.auth) { location.href = 'index.html'; return; } }
+  const tours = master ? master.tournaments.slice().sort((a, b) => String(b['開始日']).localeCompare(String(a['開始日']))) : [];
+  $('tour').innerHTML = '<option value="">すべての大会</option>' + tours.map((t) => '<option value="' + esc(t['大会ID']) + '">' + esc(t['大会名']) + '</option>').join('');
+  $('tour').onchange = loadList;
+  loadList();
+}
+init();
+</script>
+</body>
+</html>
