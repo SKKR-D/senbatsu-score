@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>選手・大会の登録｜選抜用スコアシステム</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&family=Inter:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+  .tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .item:last-child { border-bottom: none; }
+  .item .sub { font-size: 12px; color: var(--dim); }
+  .off { opacity: .5; }
+</style>
+</head>
+<body>
+<div class="topbar"><div class="row"><a class="icon-btn" href="index.html" aria-label="トップへ戻る">戻る</a><h1>選手・大会の登録</h1></div></div>
+<div class="wrap stack">
+  <div class="seg tabs" id="tabs"><button data-v="p" class="on">選手</button><button data-v="t">大会</button></div>
+
+  <!-- 選手 -->
+  <div id="tabP" class="stack">
+    <div class="card stack" id="pForm">
+      <b id="pFormTitle">選手を登録する</b>
+      <div class="row">
+        <div style="width:90px"><label class="label" for="pNo">番号</label><input class="field num" id="pNo" inputmode="numeric"></div>
+        <div style="flex:1"><label class="label" for="pName">氏名</label><input class="field" id="pName"></div>
+      </div>
+      <div class="row">
+        <div style="flex:1"><label class="label" for="pKana">ふりがな</label><input class="field" id="pKana"></div>
+        <div style="flex:1"><label class="label" for="pClub">所属（中学校など）</label><input class="field" id="pClub"></div>
+      </div>
+      <div class="row">
+        <div style="flex:1"><span class="label">性別</span><div class="seg" id="pGender" style="grid-template-columns:repeat(2,minmax(0,1fr))"><button data-v="男子">男子</button><button data-v="女子">女子</button></div></div>
+      </div>
+      <div><span class="label">ふだんのポジション</span><div class="seg" id="pPos" style="grid-template-columns:repeat(3,minmax(0,1fr))"><button data-v="前衛">前衛</button><button data-v="後衛">後衛</button><button data-v="両方">両方</button></div></div>
+      <div><span class="label">試合の準備で選べるようにする</span><div class="seg" id="pUse" style="grid-template-columns:repeat(2,minmax(0,1fr))"><button data-v="する">する</button><button data-v="しない">しない</button></div></div>
+      <div class="row"><button class="btn" id="pCancel" style="flex:1">やめる</button><button class="btn main" id="pSave" style="flex:2">保存する</button></div>
+      <div class="err" id="pErr"></div>
+    </div>
+    <div class="card"><div class="row" style="justify-content:space-between"><b>登録済みの選手</b><span class="muted" id="pCount"></span></div><div id="pList"></div></div>
+  </div>
+
+  <!-- 大会 -->
+  <div id="tabT" class="stack hidden">
+    <div class="card stack">
+      <b id="tFormTitle">大会を登録する</b>
+      <div><label class="label" for="tName">大会名</label><input class="field" id="tName"></div>
+      <div><span class="label">種別</span><div class="seg" id="tKind" style="grid-template-columns:repeat(3,minmax(0,1fr))"><button data-v="公式戦">公式戦</button><button data-v="練習試合">練習試合</button><button data-v="校内">校内</button></div></div>
+      <div class="row">
+        <div style="flex:1"><label class="label" for="tStart">開始日</label><input class="field" id="tStart" placeholder="2026/12/20"></div>
+        <div style="flex:1"><label class="label" for="tEnd">終了日</label><input class="field" id="tEnd" placeholder="１日だけなら空欄"></div>
+      </div>
+      <div><label class="label" for="tPlace">会場</label><input class="field" id="tPlace"></div>
+      <div><label class="label" for="tMemo">メモ</label><input class="field" id="tMemo"></div>
+      <div class="row"><button class="btn" id="tCancel" style="flex:1">やめる</button><button class="btn main" id="tSave" style="flex:2">保存する</button></div>
+      <div class="err" id="tErr"></div>
+    </div>
+    <div class="card"><b>登録済みの大会</b><div id="tList"></div></div>
+  </div>
+</div>
+
+<script src="common.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+let master = { players: [], tournaments: [] };
+let editP = null, editT = null;
+
+function seg(id, value) {
+  $(id).querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === value));
+}
+function segVal(id) { const b = $(id).querySelector('button.on'); return b ? b.dataset.v : ''; }
+function segBind(id) { $(id).querySelectorAll('button').forEach((b) => { b.onclick = () => seg(id, b.dataset.v); }); }
+['pGender', 'pPos', 'pUse', 'tKind'].forEach(segBind);
+
+$('tabs').querySelectorAll('button').forEach((b) => {
+  b.onclick = () => { seg('tabs', b.dataset.v); $('tabP').classList.toggle('hidden', b.dataset.v !== 'p'); $('tabT').classList.toggle('hidden', b.dataset.v !== 't'); };
+});
+
+// ----- 選手 -----
+function resetP() {
+  editP = null;
+  ['pNo', 'pName', 'pKana', 'pClub'].forEach((id) => { $(id).value = ''; });
+  seg('pGender', '男子'); seg('pPos', ''); seg('pUse', 'する');
+  $('pFormTitle').textContent = '選手を登録する'; $('pErr').textContent = '';
+}
+function fillP(p) {
+  editP = p['選手ID'];
+  $('pNo').value = p['番号']; $('pName').value = p['氏名']; $('pKana').value = p['ふりがな']; $('pClub').value = p['所属'];
+  seg('pGender', p['性別']); seg('pPos', p['ふだんのポジション']); seg('pUse', p['使用'] || 'する');
+  $('pFormTitle').textContent = '選手を修正する（' + p['氏名'] + '）';
+  window.scrollTo(0, 0);
+}
+function drawP() {
+  const list = master.players.filter((p) => p['区分'] === '選抜')
+    .sort((a, b) => (a['性別'] || '').localeCompare(b['性別'] || '') || (Number(a['番号']) || 999) - (Number(b['番号']) || 999));
+  $('pCount').textContent = list.length + '名';
+  $('pList').innerHTML = list.map((p) => '<div class="item' + (p['使用'] === 'しない' ? ' off' : '') + '"><div><b>' + (p['番号'] ? 'No.' + esc(p['番号']) + '　' : '') + esc(p['氏名']) + '</b><div class="sub">' +
+    [p['性別'], p['所属'], p['ふだんのポジション'], p['使用'] === 'しない' ? '選べない' : ''].filter(Boolean).map(esc).join('・') + '</div></div><button class="btn small" data-id="' + esc(p['選手ID']) + '">修正</button></div>').join('') || '<div class="muted" style="padding:8px 0">まだいません</div>';
+  $('pList').querySelectorAll('[data-id]').forEach((b) => { b.onclick = () => fillP(master.players.filter((p) => p['選手ID'] === b.dataset.id)[0]); });
+}
+$('pCancel').onclick = resetP;
+$('pSave').onclick = async () => {
+  const no = $('pNo').value.trim();
+  const dup = master.players.filter((p) => p['区分'] === '選抜' && no && p['番号'] === no && p['選手ID'] !== editP)[0];
+  if (dup && !confirm('番号 ' + no + ' は ' + dup['氏名'] + ' と同じです。このまま保存しますか？')) return;
+  const rec = { '区分': '選抜', '番号': no, '氏名': $('pName').value.trim(), 'ふりがな': $('pKana').value.trim(), '所属': $('pClub').value.trim(),
+    '性別': segVal('pGender'), 'ふだんのポジション': segVal('pPos'), '使用': segVal('pUse') || 'する' };
+  if (editP) rec['選手ID'] = editP;
+  $('pSave').disabled = true;
+  try { await api('savePlayer', { player: rec }); toast('保存しました'); resetP(); await load(); }
+  catch (e) { $('pErr').textContent = e.message; }
+  $('pSave').disabled = false;
+};
+
+// ----- 大会 -----
+function resetT() {
+  editT = null;
+  ['tName', 'tStart', 'tEnd', 'tPlace', 'tMemo'].forEach((id) => { $(id).value = ''; });
+  seg('tKind', '公式戦'); $('tFormTitle').textContent = '大会を登録する'; $('tErr').textContent = '';
+}
+function fillT(t) {
+  editT = t['大会ID'];
+  $('tName').value = t['大会名']; $('tStart').value = t['開始日']; $('tEnd').value = t['終了日']; $('tPlace').value = t['会場']; $('tMemo').value = t['メモ'];
+  seg('tKind', t['種別']); $('tFormTitle').textContent = '大会を修正する'; window.scrollTo(0, 0);
+}
+function drawT() {
+  const list = master.tournaments.slice().sort((a, b) => String(b['開始日']).localeCompare(String(a['開始日'])));
+  $('tList').innerHTML = list.map((t) => '<div class="item"><div><b>' + esc(t['大会名']) + '</b><div class="sub">' +
+    [t['種別'], t['開始日'] + (t['終了日'] ? '〜' + t['終了日'] : ''), t['会場']].filter(Boolean).map(esc).join('・') + '</div></div><button class="btn small" data-id="' + esc(t['大会ID']) + '">修正</button></div>').join('') || '<div class="muted" style="padding:8px 0">まだありません</div>';
+  $('tList').querySelectorAll('[data-id]').forEach((b) => { b.onclick = () => fillT(master.tournaments.filter((t) => t['大会ID'] === b.dataset.id)[0]); });
+}
+$('tCancel').onclick = resetT;
+$('tSave').onclick = async () => {
+  const rec = { '大会名': $('tName').value.trim(), '種別': segVal('tKind'), '開始日': $('tStart').value.trim() || today(), '終了日': $('tEnd').value.trim(), '会場': $('tPlace').value.trim(), 'メモ': $('tMemo').value.trim() };
+  if (editT) rec['大会ID'] = editT;
+  $('tSave').disabled = true;
+  try { await api('saveTournament', { tournament: rec }); toast('保存しました'); resetT(); await load(); }
+  catch (e) { $('tErr').textContent = e.message; }
+  $('tSave').disabled = false;
+};
+
+async function load() {
+  try {
+    const r = await api('master');
+    master = r.data || r;
+    localStorage.setItem('stsc_master', JSON.stringify(master));
+    drawP(); drawT();
+  } catch (e) {
+    if (e.auth) { location.href = 'index.html'; return; }
+    toast(e.message);
+  }
+}
+
+if (requirePass()) { resetP(); resetT(); load(); }
+</script>
+</body>
+</html>
