@@ -1,6 +1,6 @@
 // 選抜用スコアシステム 共通部品
 // ★GASのウェブアプリURLを、ここに１か所だけ貼る
-const GAS_URL = '【ここにGASのウェブアプリURLを貼り付け】';
+const GAS_URL = 'https://script.google.com/macros/s/AKfycbz33K6Dgec_ZYX6A3z9R9saIDPd-SQNRDhp-MKMSzFHo7bn_NlwNuMmopysYgiK_kQ/exec';
 
 const PASS_KEY = 'stsc_pass';
 const TEAM_KEY = 'stsc_team';
