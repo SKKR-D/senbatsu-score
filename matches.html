@@ -17,6 +17,12 @@
   th { font-size: 11px; color: var(--dim); font-weight: 700; }
   .gtitle { font-weight: 700; font-size: 13px; margin: 12px 0 2px; }
   .tablebox { overflow-x: auto; }
+  .photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+  .photos figure { margin: 0; position: relative; }
+  .photos img { width: 100%; border-radius: 10px; border: 1px solid var(--line); display: block; cursor: zoom-in; background: #F1F5F9; min-height: 80px; }
+  .photos button { position: absolute; top: 4px; right: 4px; height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line2); background: #fffd; font-size: 12px; cursor: pointer; }
+  .acts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+  @media print { .match .sub { color: #333; } }
 </style>
 </head>
 <body>
@@ -47,7 +53,7 @@ async function loadList() {
     $('list').innerHTML = list.map((m) =>
       '<button class="match" data-id="' + esc(m['試合ID']) + '"><div style="min-width:0"><div class="sub">' + esc([m['日付'], m['大会名'], m['回戦'], m['性別'] + m['種目']].filter(Boolean).join('　')) + '</div>' +
       '<b>' + esc(names(m, '自')) + '</b><div class="sub">対 ' + esc(names(m, '相')) + '（' + esc(m['相A_所属']) + '）</div></div>' +
-      '<div style="text-align:right"><div class="res num ' + (m['結果'] === '勝' ? 'win' : 'lose') + '">' + esc(m['ゲームカウント']) + '</div><div class="sub">' + esc(m['結果']) + '</div></div></button>').join('');
+      '<div style="text-align:right">' + (m['シート画像ID'] ? '<div class="sub">写真あり</div>' : '') + '<div class="res num ' + (m['結果'] === '勝' ? 'win' : 'lose') + '">' + esc(m['ゲームカウント']) + '</div><div class="sub">' + esc(m['結果']) + '</div></div></button>').join('');
     $('list').querySelectorAll('[data-id]').forEach((b) => { b.onclick = () => openMatch(b.dataset.id); });
   } catch (e) {
     if (e.auth) { location.href = 'index.html'; return; }
@@ -65,6 +71,42 @@ function playerTotals(m, points) {
     return { slot: s, name: m[s + '_氏名'], P: own.filter((p) => p['欄'] === 'P').length, M: own.filter((p) => p['欄'] === 'M').length,
       first: served.length ? Math.round(firstIn / served.length * 100) + '%（' + firstIn + '/' + served.length + '）' : '―' };
   });
+}
+
+/** 写真を小さくする（長い辺 2000px、JPEG） */
+function shrink(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 2000 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      resolve(c.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = () => reject(new Error('画像を読み込めませんでした'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+async function drawPhotos(id, ids) {
+  const box = $('photos');
+  if (!box) return;
+  box.innerHTML = ids.length ? ids.map((f) => '<figure><img data-f="' + esc(f) + '" alt="スコアシートの写真"><button class="no-print" data-del="' + esc(f) + '">削除</button></figure>').join('') : '<div class="muted">まだ写真はありません</div>';
+  box.querySelectorAll('[data-del]').forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm('この写真を削除します（ドライブのごみ箱に移します）。よろしいですか？')) return;
+      try { await api('removeSheetImage', { id, fileId: b.dataset.del }); ids = ids.filter((x) => x !== b.dataset.del); drawPhotos(id, ids); toast('削除しました'); } catch (e) { alert(e.message); }
+    };
+  });
+  for (const img of box.querySelectorAll('img[data-f]')) {
+    try {
+      const src = await api('getSheetImage', { id, fileId: img.dataset.f });
+      img.src = src;
+      img.onclick = async () => { const blob = await (await fetch(src)).blob(); window.open(URL.createObjectURL(blob), '_blank'); };
+    } catch (e) { img.alt = '読み込めませんでした'; }
+  }
 }
 
 async function openMatch(id) {
@@ -95,7 +137,38 @@ async function openMatch(id) {
         '</tbody></table></div>';
     });
     h += '</div>';
+    h += '<div class="card stack"><b>スコアシートの写真</b><div class="photos" id="photos"></div>' +
+      '<label class="btn no-print" style="display:flex;align-items:center;justify-content:center">写真を追加する<input type="file" id="photoIn" accept="image/*" multiple hidden></label><div class="muted no-print" id="photoMsg"></div></div>';
+    h += '<div class="acts no-print"><button class="btn" id="aPrint">印刷・PDF</button><button class="btn" id="aEdit">この試合を直す</button><button class="btn" id="aDel" style="color:#B91C1C">この試合を削除</button></div>';
     $('detailView').innerHTML = h;
+    const photoIds = String(m['シート画像ID'] || '').split(',').filter(Boolean);
+    drawPhotos(id, photoIds);
+    $('photoIn').onchange = async (e) => {
+      const files = [...e.target.files];
+      e.target.value = '';
+      let ids = photoIds;
+      for (let i = 0; i < files.length; i++) {
+        $('photoMsg').textContent = '送っています… ' + (i + 1) + '/' + files.length;
+        try {
+          const data = await shrink(files[i]);
+          const r = await api('saveSheetImage', { id, image: data, name: (m['日付'] || '').replace(/\//g, '') + '_' + (m['回戦'] || '') + '_' + id + '_' + (ids.length + 1) });
+          ids = r.ids;
+        } catch (err) { $('photoMsg').textContent = err.message; return; }
+      }
+      $('photoMsg').textContent = '';
+      photoIds.splice(0, photoIds.length, ...ids);
+      drawPhotos(id, ids);
+      toast('写真を保存しました');
+    };
+    $('aPrint').onclick = () => window.print();
+    $('aEdit').onclick = async () => {
+      if (!confirm('この試合を入力画面で開き直します。直したら、もう一度「記録を確定して送る」を押してください。')) return;
+      try { await api('reopenMatch', { id }); location.href = 'score.html?resume=' + encodeURIComponent(id); } catch (e) { alert(e.message); }
+    };
+    $('aDel').onclick = async () => {
+      if (!confirm('この試合の記録（ゲーム・ポイント・写真）をすべて削除します。元に戻せません。よろしいですか？')) return;
+      try { await api('deleteMatch', { id }); toast('削除しました'); history.replaceState(null, '', 'matches.html'); $('detailView').classList.add('hidden'); $('listView').classList.remove('hidden'); $('title').textContent = '試合一覧'; loadList(); } catch (e) { alert(e.message); }
+    };
   } catch (e) {
     $('detailView').innerHTML = '<div class="err">' + esc(e.message) + '</div>';
   }
@@ -109,6 +182,8 @@ async function init() {
   const tours = master ? master.tournaments.slice().sort((a, b) => String(b['開始日']).localeCompare(String(a['開始日']))) : [];
   $('tour').innerHTML = '<option value="">すべての大会</option>' + tours.map((t) => '<option value="' + esc(t['大会ID']) + '">' + esc(t['大会名']) + '</option>').join('');
   $('tour').onchange = loadList;
+  const q = new URLSearchParams(location.search);
+  if (q.get('id')) { $('back').onclick = null; openMatch(q.get('id')); $('back').onclick = (e) => { e.preventDefault(); history.length > 1 ? history.back() : (location.href = 'matches.html'); }; }
   loadList();
 }
 init();
