@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>分析｜選抜用スコアシステム</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&family=Inter:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+  details > summary { cursor: pointer; font-weight: 700; padding: 4px 0; }
+  .kindseg { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  @media (max-width: 520px) { .kindseg { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  .groupbox { max-height: 220px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
+  .subjhead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<div class="topbar"><div class="row"><a class="icon-btn" href="index.html" aria-label="トップへ戻る">戻る</a><h1>分析</h1></div>
+  <div class="row"><button class="btn small" id="printBtn">印刷・PDF</button></div></div>
+<div class="wrap wide stack">
+  <div id="loading" class="muted">読み込んでいます…</div>
+
+  <div id="controls" class="stack no-print hidden">
+    <div class="card stack">
+      <b>対象</b>
+      <div class="chipset" id="subjects"></div>
+      <div class="seg ink kindseg" id="kind">
+        <button data-v="player" class="on">選手</button><button data-v="pair">ペア</button><button data-v="own">自チーム全体</button><button data-v="oppTeam">相手チーム</button><button data-v="group">グループ</button>
+      </div>
+      <div id="picker" class="stack"></div>
+      <div class="muted">複数の対象を足すと、横に並べて比べられます。</div>
+    </div>
+
+    <div class="card stack">
+      <b>期間</b>
+      <div class="seg ink" id="pmode" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+        <button data-v="all" class="on">全期間</button><button data-v="tours">大会を選ぶ</button><button data-v="range">日付で選ぶ</button>
+      </div>
+      <div id="pTours" class="checks hidden"></div>
+      <div id="pRange" class="row hidden"><input type="date" class="field" id="pFrom" aria-label="開始日"><span>〜</span><input type="date" class="field" id="pTo" aria-label="終了日"></div>
+    </div>
+
+    <details class="card">
+      <summary>絞り込み</summary>
+      <div class="stack" style="margin-top:8px">
+        <div><span class="label">大会の種別</span><div class="checks" id="fKinds"></div></div>
+        <div class="grid2">
+          <div><label class="label" for="fGender">性別</label><select class="field" id="fGender"><option value="">すべて</option><option>男子</option><option>女子</option></select></div>
+          <div><label class="label" for="fType">種目</label><select class="field" id="fType"><option value="">すべて</option><option value="D">ダブルス</option><option value="S">シングルス</option></select></div>
+          <div><label class="label" for="fOppTeam">対戦相手のチーム</label><select class="field" id="fOppTeam"></select></div>
+          <div><label class="label" for="fOppPlayer">対戦相手の選手</label><select class="field" id="fOppPlayer"></select></div>
+          <div><label class="label" for="fPos">ポジション（その試合での）</label><select class="field" id="fPos"><option value="">すべて</option><option value="前衛">前衛として出た試合</option><option value="後衛">後衛として出た試合</option><option value="両方">両方として出た試合</option></select></div>
+          <div><label class="label" for="fForm">自分たちの陣形</label><select class="field" id="fForm"><option value="">すべて</option><option>雁行陣</option><option>守備型並行陣</option><option>攻撃型並行陣</option></select></div>
+        </div>
+        <button class="btn small" id="fClear" style="align-self:flex-start">絞り込みを解除</button>
+      </div>
+    </details>
+  </div>
+
+  <div id="result" class="stack"></div>
+</div>
+
+<script src="common.js"></script>
+<script src="analysis-core.js"></script>
+<script src="report.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const STATE_KEY = 'stsc_analysis';
+let DB = null, MASTER = null;
+let kind = 'player';
+let state = { subjects: [], period: { mode: 'all', tours: [], from: '', to: '' }, filter: {} };
+
+function save() { try { localStorage.setItem(STATE_KEY, JSON.stringify(state)); } catch (e) {} }
+
+// ---------- 対象の候補 ----------
+function playerLabel(p) { return (p['区分'] === '相手' ? '' : (p['番号'] ? 'No.' + p['番号'] + ' ' : '')) + p['氏名'] + (p['区分'] === '相手' ? '（' + (p['所属'] || '') + '）' : ''); }
+function usedPlayerIds() {
+  const used = {};
+  DB.matches.forEach((m) => Object.keys(m.slots).forEach((s) => { used[m.slots[s].id] = (used[m.slots[s].id] || 0) + 1; }));
+  return used;
+}
+function pairCandidates() {
+  const map = {};
+  DB.matches.forEach((m) => {
+    if (m.single) return;
+    ['自', '相'].forEach((side) => {
+      const a = m.slots[side + 'A'], b = m.slots[side + 'B'];
+      if (!a || !b) return;
+      const ids = [a.id, b.id].sort();
+      const key = ids.join(',');
+      if (!map[key]) map[key] = { ids, label: a.name + '・' + b.name + (side === '相' ? '（' + a.team + '）' : ''), own: side === '自', n: 0 };
+      map[key].n++;
+    });
+  });
+  return Object.values(map).sort((x, y) => (y.own - x.own) || (y.n - x.n));
+}
+function oppTeams() {
+  const t = {};
+  DB.matches.forEach((m) => { if (m.oppTeam) t[m.oppTeam] = (t[m.oppTeam] || 0) + 1; });
+  return Object.keys(t).sort((a, b) => t[b] - t[a]);
+}
+
+function drawPicker() {
+  const host = $('picker');
+  const used = usedPlayerIds();
+  if (kind === 'player') {
+    const own = MASTER.players.filter((p) => p['区分'] !== '相手').sort((a, b) => (Number(a['番号']) || 999) - (Number(b['番号']) || 999));
+    const opp = MASTER.players.filter((p) => p['区分'] === '相手' && used[p['選手ID']]).sort((a, b) => String(a['所属']).localeCompare(String(b['所属']), 'ja'));
+    host.innerHTML = '<div class="row"><select class="field" id="pkSel" style="flex:1;min-width:0"><option value="">選手を選ぶ</option><optgroup label="' + esc(REP.team()) + '">' +
+      own.map((p) => '<option value="' + esc(p['選手ID']) + '">' + esc(playerLabel(p)) + (used[p['選手ID']] ? '' : '（試合なし）') + '</option>').join('') + '</optgroup><optgroup label="対戦相手">' +
+      opp.map((p) => '<option value="' + esc(p['選手ID']) + '">' + esc(playerLabel(p)) + '</option>').join('') + '</optgroup></select><button class="btn" id="pkAdd">追加</button></div>';
+    $('pkAdd').onclick = () => {
+      const p = DB.players[$('pkSel').value];
+      if (!p) return toast('選手を選んでください');
+      addSubject({ kind: 'player', ids: [p['選手ID']], label: p['区分'] === '相手' ? p['氏名'] + '（' + p['所属'] + '）' : p['氏名'] });
+    };
+  } else if (kind === 'pair') {
+    const pairs = pairCandidates();
+    host.innerHTML = pairs.length ? '<div class="row"><select class="field" id="pkSel" style="flex:1;min-width:0"><option value="">ペアを選ぶ</option>' +
+      pairs.map((p, i) => '<option value="' + i + '">' + esc(p.label) + '（' + p.n + '試合）</option>').join('') + '</select><button class="btn" id="pkAdd">追加</button></div>' : '<div class="muted">ダブルスの試合がまだありません</div>';
+    if ($('pkAdd')) $('pkAdd').onclick = () => {
+      const p = pairs[$('pkSel').value];
+      if (!p) return toast('ペアを選んでください');
+      addSubject({ kind: 'pair', ids: p.ids, label: p.label });
+    };
+  } else if (kind === 'own') {
+    host.innerHTML = '<div class="row"><button class="btn" id="pkOwn">' + esc(REP.team()) + ' 全体を追加</button><button class="btn" id="pkOpp">対戦相手 全体を追加</button></div>';
+    $('pkOwn').onclick = () => addSubject({ kind: 'own', ids: [], label: REP.team() + ' 全体' });
+    $('pkOpp').onclick = () => addSubject({ kind: 'oppAll', ids: [], label: '対戦相手 全体' });
+  } else if (kind === 'oppTeam') {
+    const ts = oppTeams();
+    host.innerHTML = ts.length ? '<div class="row"><select class="field" id="pkSel" style="flex:1;min-width:0"><option value="">相手チームを選ぶ</option>' + ts.map((t) => '<option>' + esc(t) + '</option>').join('') + '</select><button class="btn" id="pkAdd">追加</button></div>' : '<div class="muted">まだ試合がありません</div>';
+    if ($('pkAdd')) $('pkAdd').onclick = () => { const t = $('pkSel').value; if (!t) return toast('チームを選んでください'); addSubject({ kind: 'oppTeam', ids: [], name: t, label: t }); };
+  } else if (kind === 'group') {
+    const own = MASTER.players.filter((p) => p['区分'] !== '相手').sort((a, b) => (Number(a['番号']) || 999) - (Number(b['番号']) || 999));
+    host.innerHTML = '<div class="muted">まとめて見たい選手に印を付けて、名前を付けます（例：１年生、前衛陣）</div><div class="groupbox checks" id="pkGroup">' +
+      own.map((p) => '<label><input type="checkbox" value="' + esc(p['選手ID']) + '">' + esc(playerLabel(p)) + '</label>').join('') +
+      '</div><div class="row"><input class="field" id="pkName" placeholder="グループの名前" style="flex:1;min-width:0"><button class="btn" id="pkAdd">追加</button></div>';
+    $('pkAdd').onclick = () => {
+      const ids = [...$('pkGroup').querySelectorAll('input:checked')].map((x) => x.value);
+      if (!ids.length) return toast('選手に印を付けてください');
+      addSubject({ kind: 'group', ids, label: $('pkName').value.trim() || ('グループ（' + ids.length + '人）') });
+    };
+  }
+}
+
+function addSubject(s) {
+  const key = (x) => x.kind + ':' + (x.ids || []).join(',') + ':' + (x.name || '');
+  if (state.subjects.some((x) => key(x) === key(s))) return toast('すでに入っています');
+  if (state.subjects.length >= 8) return toast('対象は８つまでです');
+  state.subjects.push(s);
+  save(); drawSubjects(); run();
+}
+
+function drawSubjects() {
+  $('subjects').innerHTML = state.subjects.length ? state.subjects.map((s, i) => '<span class="chip">' + esc(s.label) + '<button data-rm="' + i + '" aria-label="' + esc(s.label) + 'を外す">×</button></span>').join('') : '<span class="muted">下から対象を選んで「追加」を押してください</span>';
+  $('subjects').querySelectorAll('[data-rm]').forEach((b) => { b.onclick = () => { state.subjects.splice(Number(b.dataset.rm), 1); save(); drawSubjects(); run(); }; });
+}
+
+// ---------- 期間・絞り込み ----------
+function drawPeriod() {
+  $('pmode').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === state.period.mode));
+  $('pTours').classList.toggle('hidden', state.period.mode !== 'tours');
+  $('pRange').classList.toggle('hidden', state.period.mode !== 'range');
+  const tours = MASTER.tournaments.slice().sort((a, b) => String(b['開始日']).localeCompare(String(a['開始日'])));
+  $('pTours').innerHTML = tours.length ? tours.map((t) => '<label><input type="checkbox" value="' + esc(t['大会ID']) + '"' + (state.period.tours.indexOf(t['大会ID']) >= 0 ? ' checked' : '') + '>' + esc(t['大会名']) + '</label>').join('') : '<span class="muted">大会が登録されていません</span>';
+  $('pTours').querySelectorAll('input').forEach((x) => { x.onchange = () => { state.period.tours = [...$('pTours').querySelectorAll('input:checked')].map((y) => y.value); save(); run(); }; });
+  $('pFrom').value = (state.period.from || '').replace(/\//g, '-');
+  $('pTo').value = (state.period.to || '').replace(/\//g, '-');
+}
+
+function drawFilters() {
+  const f = state.filter;
+  const kinds = ['公式戦', '練習試合', '校内'];
+  $('fKinds').innerHTML = kinds.map((k) => '<label><input type="checkbox" value="' + k + '"' + ((f.kinds || []).indexOf(k) >= 0 ? ' checked' : '') + '>' + k + '</label>').join('') + '<span class="muted">（印がなければすべて）</span>';
+  $('fKinds').querySelectorAll('input').forEach((x) => { x.onchange = () => { f.kinds = [...$('fKinds').querySelectorAll('input:checked')].map((y) => y.value); save(); run(); }; });
+  $('fOppTeam').innerHTML = '<option value="">すべて</option>' + oppTeams().map((t) => '<option>' + esc(t) + '</option>').join('');
+  const used = usedPlayerIds();
+  const opp = MASTER.players.filter((p) => p['区分'] === '相手' && used[p['選手ID']] && (!f.oppTeam || p['所属'] === f.oppTeam));
+  $('fOppPlayer').innerHTML = '<option value="">すべて</option>' + opp.map((p) => '<option value="' + esc(p['選手ID']) + '">' + esc(playerLabel(p)) + '</option>').join('');
+  [['fGender', 'gender'], ['fType', 'type'], ['fOppTeam', 'oppTeam'], ['fOppPlayer', 'oppPlayer'], ['fPos', 'pos'], ['fForm', 'form']].forEach(([id, k]) => {
+    $(id).value = f[k] || '';
+    $(id).onchange = () => { f[k] = $(id).value; if (k === 'oppTeam') { f.oppPlayer = ''; drawFilters(); } save(); run(); };
+  });
+}
+
+function describe() {
+  const p = state.period, f = state.filter, parts = [];
+  if (p.mode === 'tours') parts.push(p.tours.map((id) => DB.tours[id] ? DB.tours[id]['大会名'] : '').filter(Boolean).join('、') || '大会を選んでいません');
+  else if (p.mode === 'range') parts.push((p.from || '最初') + '〜' + (p.to || '今日'));
+  else parts.push('全期間');
+  if (f.kinds && f.kinds.length) parts.push(f.kinds.join('・'));
+  if (f.gender) parts.push(f.gender);
+  if (f.type) parts.push(f.type === 'D' ? 'ダブルス' : 'シングルス');
+  if (f.oppTeam) parts.push('対 ' + f.oppTeam);
+  if (f.oppPlayer && DB.players[f.oppPlayer]) parts.push('対 ' + DB.players[f.oppPlayer]['氏名']);
+  if (f.pos) parts.push(f.pos + 'として出た試合');
+  if (f.form) parts.push(f.form);
+  return parts.join('／');
+}
+
+// ---------- 結果 ----------
+function run() {
+  const host = $('result');
+  if (!state.subjects.length) { host.innerHTML = ''; return; }
+  const filter = Object.assign({}, state.filter, { period: state.period });
+  const stats = state.subjects.map((s) => STA.analyze(DB, s, filter));
+  let h = '<div class="print-only"><b style="font-size:16px">' + esc(REP.team()) + '　分析レポート</b><div>作成日 ' + esc(today()) + '</div></div>';
+  h += '<div class="card"><div class="subjhead"><b style="font-size:16px">' + esc(state.subjects.map((s) => s.label).join(' ／ ')) + '</b><span class="muted">' + esc(describe()) + '</span></div></div>';
+  h += '<div class="card"><b>成績の比較</b><div class="muted">率のあとのかっこは（取った数／全体の数）</div>' + REP.compare(stats) + '</div>';
+  h += REP.breakdowns(stats);
+  stats.forEach((st) => {
+    h += '<h2 class="sec">' + esc(st.subject.label) + '</h2>';
+    h += '<div class="card"><b>得点・失点への関わり</b>' + REP.involvement(st) + '</div>';
+    if (st.subject.kind !== 'player' || Object.keys(st.forms).length) h += '<div class="card"><b>陣形別の成績</b>' + REP.forms(st) + '</div>';
+    const tr = REP.trend(st);
+    if (tr) h += '<div class="card"><b>大会ごとの推移</b>' + tr + '</div>';
+    h += '<div class="card"><b>対象の試合（' + st.matches.length + '）</b>' + REP.matchList(st) + '</div>';
+  });
+  h += '<div class="row no-print" style="flex-wrap:wrap"><button class="btn" id="csvSum">集計をCSVで保存</button><button class="btn" id="csvPts">ポイントの記録をCSVで保存</button></div>';
+  host.innerHTML = h;
+  const stamp = today().replace(/\//g, '');
+  $('csvSum').onclick = () => REP.summaryCsv(stats, '分析_' + stamp + '.csv');
+  $('csvPts').onclick = () => REP.pointsCsv(stats, 'ポイント記録_' + stamp + '.csv');
+}
+
+async function init() {
+  if (!requirePass()) return;
+  try { state = Object.assign(state, JSON.parse(localStorage.getItem(STATE_KEY) || '{}')); } catch (e) {}
+  state.filter = state.filter || {};
+  try {
+    const d = await REP.load();
+    DB = d.db; MASTER = d.master;
+  } catch (e) {
+    if (e.auth) { location.href = 'index.html'; return; }
+    $('loading').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; return;
+  }
+  // リンクから来たとき（?player= ?pair= ?team=own ?tour=）
+  const q = new URLSearchParams(location.search);
+  if (q.toString()) {
+    state.subjects = [];
+    if (q.get('player') && DB.players[q.get('player')]) { const p = DB.players[q.get('player')]; state.subjects.push({ kind: 'player', ids: [p['選手ID']], label: p['区分'] === '相手' ? p['氏名'] + '（' + p['所属'] + '）' : p['氏名'] }); }
+    if (q.get('pair')) { const ids = q.get('pair').split(',').sort(); const nm = ids.map((id) => DB.players[id] ? DB.players[id]['氏名'] : '').join('・'); state.subjects.push({ kind: 'pair', ids, label: nm }); }
+    if (q.get('team') === 'own') state.subjects.push({ kind: 'own', ids: [], label: REP.team() + ' 全体' });
+    if (q.get('tour')) state.period = { mode: 'tours', tours: [q.get('tour')], from: '', to: '' };
+    else state.period = { mode: 'all', tours: [], from: '', to: '' };
+    state.filter = {};
+    history.replaceState(null, '', 'analysis.html');
+    save();
+  }
+  $('loading').classList.add('hidden');
+  $('controls').classList.remove('hidden');
+  $('kind').querySelectorAll('button').forEach((b) => { b.onclick = () => { kind = b.dataset.v; $('kind').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); drawPicker(); }; });
+  $('pmode').querySelectorAll('button').forEach((b) => { b.onclick = () => { state.period.mode = b.dataset.v; save(); drawPeriod(); run(); }; });
+  $('pFrom').onchange = () => { state.period.from = $('pFrom').value.replace(/-/g, '/'); save(); run(); };
+  $('pTo').onchange = () => { state.period.to = $('pTo').value.replace(/-/g, '/'); save(); run(); };
+  $('fClear').onclick = () => { state.filter = {}; save(); drawFilters(); run(); };
+  $('printBtn').onclick = () => window.print();
+  drawPicker(); drawSubjects(); drawPeriod(); drawFilters(); run();
+}
+init();
+</script>
+</body>
+</html>
