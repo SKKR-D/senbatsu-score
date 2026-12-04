@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>選抜用スコアシステム</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&family=Inter:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+  .menu a { display: flex; align-items: center; justify-content: space-between; min-height: 64px; padding: 12px 16px; border-radius: 14px; background: #fff; border: 1px solid var(--line); color: var(--ink); text-decoration: none; }
+  .menu a b { font-size: 17px; }
+  .menu a span { font-size: 12px; color: var(--dim); }
+  .menu a.main { background: var(--own); border-color: var(--own); color: #fff; }
+  .menu a.main span { color: #DBEAFE; }
+</style>
+</head>
+<body>
+<div class="topbar"><h1 id="title">選抜用スコアシステム</h1><button class="icon-btn hidden" id="logout" style="width:auto;padding:0 10px">ログアウト</button></div>
+
+<div class="wrap">
+  <div id="login" class="card stack hidden">
+    <div>
+      <label class="label" for="pass">指導者パスコード</label>
+      <input class="field" id="pass" type="password" autocomplete="current-password">
+    </div>
+    <button class="btn main" id="loginBtn">入る</button>
+    <div class="err" id="loginErr"></div>
+  </div>
+
+  <div id="menu" class="stack menu hidden">
+    <div id="resume"></div>
+    <a class="main" href="score.html?new=1"><div><b>試合を記録する</b><br><span>スマホで１ポイントずつ入力</span></div><span>›</span></a>
+    <a href="matches.html"><div><b>試合一覧</b><br><span>大会ごとの記録を見る</span></div><span>›</span></a>
+    <a href="admin.html"><div><b>選手・大会の登録</b><br><span>名簿と大会を登録・修正</span></div><span>›</span></a>
+    <div class="card hidden" id="progressCard">
+      <span class="label">ほかの端末で入力中の試合</span>
+      <div id="progressList" class="stack"></div>
+    </div>
+  </div>
+</div>
+
+<script src="common.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+
+  function showLogin() { $('login').classList.remove('hidden'); $('menu').classList.add('hidden'); $('logout').classList.add('hidden'); }
+  function showMenu(team) {
+    $('login').classList.add('hidden'); $('menu').classList.remove('hidden'); $('logout').classList.remove('hidden');
+    if (team) $('title').textContent = team + ' スコアシステム';
+    renderResume();
+    loadProgress();
+  }
+
+  function renderResume() {
+    let cur = null;
+    try { cur = JSON.parse(localStorage.getItem('stsc_current') || 'null'); } catch (e) {}
+    if (!cur || cur.finished) { $('resume').innerHTML = ''; return; }
+    $('resume').innerHTML = '<a href="score.html" style="border-color:var(--own);border-width:2px"><div><b>入力の続き</b><br><span>' +
+      esc((cur.meta.tournamentName || '') + ' ' + (cur.meta.round || '')) + '</span></div><span>›</span></a>';
+  }
+
+  async function loadProgress() {
+    try {
+      const list = await api('listProgress');
+      let cur = null;
+      try { cur = JSON.parse(localStorage.getItem('stsc_current') || 'null'); } catch (e) {}
+      const others = list.filter((p) => !cur || p.id !== cur.id);
+      if (!others.length) { $('progressCard').classList.add('hidden'); return; }
+      $('progressCard').classList.remove('hidden');
+      $('progressList').innerHTML = others.map((p) =>
+        '<a href="score.html?resume=' + encodeURIComponent(p.id) + '"><div><b style="font-size:15px">' + esc(p.label) + '</b><br><span>' +
+        esc(p.tournament) + '　' + esc(p.updated) + '　記録者：' + esc(p.scorer) + '</span></div><span>›</span></a>').join('');
+    } catch (e) { /* 一覧が出なくても入力はできる */ }
+  }
+
+  $('loginBtn').onclick = async () => {
+    $('loginErr').textContent = '';
+    setPass($('pass').value.trim());
+    try {
+      const r = await api('login');
+      localStorage.setItem(TEAM_KEY, r.team || '');
+      showMenu(r.team);
+    } catch (e) {
+      $('loginErr').textContent = e.message;
+    }
+  };
+  $('pass').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('loginBtn').click(); });
+  $('logout').onclick = () => { clearPass(); showLogin(); };
+
+  if (getPass()) showMenu(localStorage.getItem(TEAM_KEY) || ''); else showLogin();
+</script>
+</body>
+</html>
