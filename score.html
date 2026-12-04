@@ -30,6 +30,7 @@
   .opp .pbtn { background: var(--opp); border: none; color: #fff; } .opp .mbtn { background: #fff; border: 2px solid var(--opp); color: var(--opp); }
   .actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   .actions button { height: 52px; border-radius: 12px; font-size: 13px; font-weight: 700; cursor: pointer; line-height: 1.25; }
+  .logrow[data-g] { cursor: pointer; }
   .logrow { display: grid; grid-template-columns: 50px 34px minmax(0, 1fr) 38px; gap: 6px; font-size: 13px; align-items: center; padding: 6px 0; border-bottom: 1px solid #F1F5F9; }
   .loggame { font-size: 12px; font-weight: 700; color: var(--dim); padding: 8px 0 2px; }
   .sync { font-size: 11px; color: var(--dim); text-align: right; }
@@ -135,7 +136,8 @@
     <div><label class="label" for="eMemo">試合のメモ（任意）</label><textarea class="field" id="eMemo" style="height:80px;padding:8px"></textarea></div>
     <button class="btn main" id="finishBtn" style="height:54px;font-size:17px">記録を確定して送る</button>
     <div class="err" id="finishErr"></div>
-    <button class="btn" id="backToPlay">入力に戻る（最後のポイントを直す）</button>
+    <button class="btn" id="backToPlay">入力に戻る（最後のポイントを取り消す）</button>
+    <div class="card"><b>ポイントの記録</b><div class="muted">行をタップすると、記号や1stの○×を直せます（得点した側は変わりません）</div><div id="eLog"></div></div>
   </div>
 </div>
 
@@ -341,20 +343,42 @@ function undo() {
 }
 
 // ---------- 記号の入力シート ----------
-function openSheet(slot, col) {
-  const info = nowInfo();
-  const own = sideOf(slot) === '自';
-  const d = { slot, col, rally: '', fb: '', shot: '', course: '', miss: '', special: '', rm: '', memo: '' };
-  if (col === 'M' && slot === info.receiver && fault === 1) d.rm = '2nd';
-  let memoOpen = col === 'P';
-  const name = SLOT_LABEL[slot] + '　' + (S.slots[slot].no ? 'No.' + S.slots[slot].no + '　' : '') + S.slots[slot].name;
+/** edit：{g, i} を渡すと、記録済みのポイントを直す（得点側は変えない） */
+function openSheet(slot, col, edit) {
+  const ep = edit ? S.games[edit.g].points[edit.i] : null;
+  // 直すときは記録済みのサーバーを使う（レシーバーはレシーブ側の２人どちらでもよい）
+  const info = edit ? { server: ep.server, receiver: null } : nowInfo();
+  const isRecv = (sl) => edit ? !!sl && !!ep.server && sideOf(sl) !== sideOf(ep.server) : sl === info.receiver;
+  const d = { slot, col, rally: '', fb: '', shot: '', course: '', miss: '', special: '', rm: '', memo: '', first: true };
+  if (ep) ['rally', 'fb', 'shot', 'course', 'miss', 'special', 'rm', 'memo'].forEach((k) => { d[k] = ep[k] || ''; });
+  if (ep) { d.first = !!ep.first; if (d.rm) d.rally = ''; }
+  if (!ep && col === 'M' && isRecv(slot) && fault === 1) d.rm = '2nd';
+  let memoOpen = col === 'P' || !!d.memo;
+  const nameOf = (sl) => SLOT_LABEL[sl] + '　' + (S.slots[sl].no ? 'No.' + S.slots[sl].no + '　' : '') + S.slots[sl].name;
+  // 直すときに選べる欄（得点側が変わらないものだけ）
+  const choices = ep ? [].concat(slotsOf(ep.winner).map((sl) => [sl, 'P']), slotsOf(other(ep.winner)).map((sl) => [sl, 'M'])) : [];
 
   const chip = (key, val, txt, cols) => '<button data-k="' + key + '" data-v="' + esc(val) + '" class="' + (d[key] === val ? 'on' : '') + '"><b>' + esc(val) + '</b><br>' + esc(txt) + '</button>';
   const draw = () => {
     const isP = col === 'P';
     const dis = (cond) => cond ? '' : ' disabled';
-    let h = '<div class="sheet ' + (isP ? 'sheetP' : 'sheetM') + '">';
-    h += '<div class="row" style="justify-content:space-between"><div><div style="font-size:12px;font-weight:700;color:' + (isP ? 'var(--own)' : 'var(--opp)') + '">' + (isP ? 'ポイント（P欄）' : 'ミス（M欄）') + '</div><div style="font-size:16px;font-weight:700">' + esc(name) + '</div></div><button class="icon-btn" id="shClose" aria-label="閉じる">×</button></div>';
+    let h = '<div class="sheet ' + (!slot ? '' : isP ? 'sheetP' : 'sheetM') + '">';
+    h += '<div class="row" style="justify-content:space-between"><div><div style="font-size:12px;font-weight:700;color:' + (!slot ? 'var(--dim)' : isP ? 'var(--own)' : 'var(--opp)') + '">' + (ep ? '第' + S.games[edit.g].n + 'ゲーム ' + (edit.i + 1) + '本目を直す　' : '') + (!slot ? '記号なし' : isP ? 'ポイント（P欄）' : 'ミス（M欄）') + '</div><div style="font-size:16px;font-weight:700">' + (slot ? esc(nameOf(slot)) : esc(ep.winner) + 'の得点') + '</div></div><button class="icon-btn" id="shClose" aria-label="閉じる">×</button></div>';
+    if (ep) {
+      h += '<div><span class="label">記号を書く欄（' + esc(ep.winner) + 'の得点のまま）</span><div class="chips" style="grid-template-columns:repeat(' + (choices.length + 1) + ',minmax(0,1fr))">' +
+        choices.map((c) => '<button data-sw="' + c[0] + '|' + c[1] + '" class="' + (slot === c[0] && col === c[1] ? 'on' : '') + '"><b>' + SLOT_LABEL[c[0]] + '</b><br>' + c[1] + '</button>').join('') +
+        '<button data-sw="|" class="' + (!slot ? 'on' : '') + '">記号<br>なし</button></div></div>';
+      if (d.special !== 'DF') h += '<div><span class="label">1stサーブ</span><div class="chips" style="grid-template-columns:repeat(2,minmax(0,1fr))"><button data-first="1" class="' + (d.first ? 'on' : '') + '">○　入った</button><button data-first="0" class="' + (!d.first ? 'on' : '') + '">×　2nd</button></div></div>';
+    }
+    if (!slot) {
+      h += '<div><label class="label" for="shMemo">メモ（任意）</label><input class="field" id="shMemo" value="' + esc(d.memo) + '"></div>';
+      h += '<button class="btn main" id="shOk">確定</button></div>';
+      $('sheetHost').innerHTML = '<div class="overlay" id="ov">' + h + '</div>';
+      $('shMemo').oninput = (e) => { d.memo = e.target.value; };
+      bindCommon();
+      $('shOk').onclick = () => finish(true);
+      return;
+    }
     const raw = rawOf(d);
     h += '<div class="preview" style="background:' + (isP ? 'var(--own-bg);border:1px solid var(--own-line)' : 'var(--opp-bg);border:1px solid var(--opp-line)') + '"><span style="font-size:12px">記入される記号</span><b class="num">' + (raw ? esc(raw) : '（記号なし）') + '</b></div>';
     const locked = !!d.special;
@@ -362,12 +386,12 @@ function openSheet(slot, col) {
       h += '<div><span class="label">① ラリー本数</span><div class="stepper"><button data-r="-1" aria-label="１本減らす"' + dis(!locked) + '>−</button><span class="val num">' + (d.rally || '―') + '</span><button data-r="1" aria-label="１本増やす"' + dis(!locked) + '>＋</button><button class="btn small" data-r="0" style="margin-left:auto"' + dis(!locked) + '>省略</button></div></div>';
       h += '<div><span class="label">エース（サーバー・レシーバーのときだけ）</span><div class="chips" style="grid-template-columns:repeat(2,minmax(0,1fr))">' +
         '<button data-k="special" data-v="SA" class="' + (d.special === 'SA' ? 'on' : '') + '"' + dis(slot === info.server) + '><b>SA</b>　サービスエース</button>' +
-        '<button data-k="special" data-v="RA" class="' + (d.special === 'RA' ? 'on' : '') + '"' + dis(slot === info.receiver) + '><b>RA</b>　レシーブエース</button></div></div>';
+        '<button data-k="special" data-v="RA" class="' + (d.special === 'RA' ? 'on' : '') + '"' + dis(isRecv(slot)) + '><b>RA</b>　レシーブエース</button></div></div>';
     } else {
       h += '<div><span class="label">レシーブミス（レシーバーのときだけ）</span><div class="chips" style="grid-template-columns:repeat(3,minmax(0,1fr))">' +
-        '<button data-k="rm" data-v="" class="' + (!d.rm ? 'on' : '') + '"' + dis(slot === info.receiver && !locked) + '>ちがう</button>' +
-        '<button data-k="rm" data-v="1st" class="' + (d.rm === '1st' ? 'on' : '') + '"' + dis(slot === info.receiver && !locked) + '><b>Rm</b><br>レシーブミス</button>' +
-        '<button data-k="rm" data-v="2nd" class="' + (d.rm === '2nd' ? 'on' : '') + '"' + dis(slot === info.receiver && !locked) + '><b>2Rm</b><br>セカンド</button></div></div>';
+        '<button data-k="rm" data-v="" class="' + (!d.rm ? 'on' : '') + '"' + dis(isRecv(slot) && !locked) + '>ちがう</button>' +
+        '<button data-k="rm" data-v="1st" class="' + (d.rm === '1st' ? 'on' : '') + '"' + dis(isRecv(slot) && !locked) + '><b>Rm</b><br>レシーブミス</button>' +
+        '<button data-k="rm" data-v="2nd" class="' + (d.rm === '2nd' ? 'on' : '') + '"' + dis(isRecv(slot) && !locked) + '><b>2Rm</b><br>セカンド</button></div></div>';
       if (!d.rm) h += '<div><span class="label">① ラリー本数</span><div class="stepper"><button data-r="-1" aria-label="１本減らす"' + dis(!locked) + '>−</button><span class="val num">' + (d.rally || '―') + '</span><button data-r="1" aria-label="１本増やす"' + dis(!locked) + '>＋</button><button class="btn small" data-r="0" style="margin-left:auto"' + dis(!locked) + '>省略</button></div></div>';
     }
     h += '<div><span class="label">② フォア・バック</span><div class="chips" style="grid-template-columns:repeat(2,minmax(0,1fr))">' +
@@ -385,6 +409,7 @@ function openSheet(slot, col) {
     $('sheetHost').innerHTML = '<div class="overlay" id="ov">' + h + '</div>';
     const host = $('sheetHost');
     if ($('shMemo')) $('shMemo').oninput = (e) => { d.memo = e.target.value; };
+    bindCommon();
     host.querySelectorAll('[data-k]').forEach((b) => {
       b.onclick = () => {
         const k = b.dataset.k, v = b.dataset.v;
@@ -408,17 +433,37 @@ function openSheet(slot, col) {
         draw();
       };
     });
-    $('shClose').onclick = () => { $('sheetHost').innerHTML = ''; };
     if ($('shMemoOpen')) $('shMemoOpen').onclick = () => { memoOpen = true; draw(); };
-    const finish = (bare) => {
-      const winner = col === 'P' ? sideOf(slot) : other(sideOf(slot));
-      const p = bare ? { slot, col, winner, memo: d.memo } :
-        { slot, col, winner, rally: d.rm ? 2 : d.rally, fb: d.fb, shot: d.shot, course: col === 'P' ? d.course : '', miss: col === 'M' ? d.miss : '', special: d.special, rm: d.rm, memo: d.memo };
-      $('sheetHost').innerHTML = '';
-      record(p);
-    };
     $('shBare').onclick = () => finish(true);
     $('shOk').onclick = () => finish(false);
+  };
+  const bindCommon = () => {
+    const host = $('sheetHost');
+    $('shClose').onclick = () => { $('sheetHost').innerHTML = ''; };
+    host.querySelectorAll('[data-sw]').forEach((b) => {
+      b.onclick = () => {
+        const v = b.dataset.sw.split('|');
+        if (v[0] !== slot || v[1] !== col) {
+          slot = v[0]; col = v[1];
+          ['rally', 'fb', 'shot', 'course', 'miss', 'special', 'rm'].forEach((k) => { d[k] = ''; });
+        }
+        draw();
+      };
+    });
+    host.querySelectorAll('[data-first]').forEach((b) => { b.onclick = () => { d.first = b.dataset.first === '1'; draw(); }; });
+  };
+  const finish = (bare) => {
+    const winner = ep ? ep.winner : (col === 'P' ? sideOf(slot) : other(sideOf(slot)));
+    const p = bare || !slot ? { slot, col, winner, memo: d.memo, rally: '', fb: '', shot: '', course: '', miss: '', special: '', rm: '' } :
+      { slot, col, winner, rally: d.rm ? 2 : d.rally, fb: d.fb, shot: d.shot, course: col === 'P' ? d.course : '', miss: col === 'M' ? d.miss : '', special: d.special, rm: d.rm, memo: d.memo };
+    $('sheetHost').innerHTML = '';
+    if (!ep) { record(p); return; }
+    Object.assign(ep, p);
+    ep.first = p.special === 'DF' ? false : d.first;
+    ep.raw = rawOf(ep);
+    persist();
+    toast('直しました');
+    if (S.finished) showEnd(); else render();
   };
   draw();
 }
@@ -475,11 +520,11 @@ function render() {
   renderLog();
 }
 
-function logRow(pt, score) {
+function logRow(pt, score, gi, pi) {
   const color = pt.slot ? (sideOf(pt.slot) === '自' ? 'var(--own)' : 'var(--opp)') : (pt.winner === '自' ? 'var(--own)' : 'var(--opp)');
   const who = pt.slot ? SLOT_LABEL[pt.slot] : pt.winner;
   const what = pt.slot ? (pt.col + '　' + (pt.raw || '（記号なし）')) : '記号なし';
-  return '<div class="logrow"><span class="num" style="font-weight:700">' + score + '</span><span style="color:' + color + ';font-weight:700">' + esc(who) + '</span><span>' + esc(what) + (pt.memo ? '<br><span class="muted">' + esc(pt.memo) + '</span>' : '') + '</span><span class="muted" style="font-size:11px">1st' + (pt.first ? '○' : '×') + '</span></div>';
+  return '<div class="logrow" role="button" tabindex="0" data-g="' + gi + '" data-i="' + pi + '" title="タップで直す"><span class="num" style="font-weight:700">' + score + '</span><span style="color:' + color + ';font-weight:700">' + esc(who) + '</span><span>' + esc(what) + (pt.memo ? '<br><span class="muted">' + esc(pt.memo) + '</span>' : '') + '</span><span class="muted" style="font-size:11px">1st' + (pt.first ? '○' : '×') + '</span></div>';
 }
 function renderLog() {
   const games = showAllLog ? S.games.slice().reverse() : [curGame()];
@@ -487,12 +532,25 @@ function renderLog() {
   games.forEach((g) => {
     if (showAllLog) h += '<div class="loggame">第' + g.n + 'ゲーム' + (g.final ? '（ファイナル）' : '') + '</div>';
     let j = 0, a = 0;
-    const rows = g.points.map((pt) => { if (pt.winner === '自') j++; else a++; return logRow(pt, j + '-' + a); });
+    const gi = S.games.indexOf(g);
+    const rows = g.points.map((pt, pi) => { if (pt.winner === '自') j++; else a++; return logRow(pt, j + '-' + a, gi, pi); });
     h += rows.reverse().join('') || '<div class="muted" style="padding:6px 0">まだありません</div>';
   });
   $('log').innerHTML = h;
+  bindLogEdit($('log'));
   $('logTitle').textContent = showAllLog ? 'すべてのゲームの記録' : 'このゲームの記録';
   $('logAll').textContent = showAllLog ? 'このゲームだけ' : 'すべて見る';
+}
+
+/** 記録の行をタップしたら、そのポイントを直す */
+function bindLogEdit(box) {
+  box.querySelectorAll('.logrow[data-g]').forEach((r) => {
+    r.onclick = () => {
+      const gi = Number(r.dataset.g), pi = Number(r.dataset.i);
+      const pt = S.games[gi].points[pi];
+      openSheet(pt.slot || '', pt.col || '', { g: gi, i: pi });
+    };
+  });
 }
 
 function showOnly(id) {
@@ -512,6 +570,16 @@ function showEnd() {
   $('eGames').textContent = S.games.filter((g) => g.points.length).map((g) => { const p = gamePts(g); return p.j + '-' + p.a; }).join('　');
   $('eMemo').value = S.memo || '';
   $('finishErr').textContent = '';
+  let h = '';
+  S.games.filter((g) => g.points.length).forEach((g) => {
+    const gi = S.games.indexOf(g);
+    const p = gamePts(g);
+    h += '<div class="loggame">第' + g.n + 'ゲーム' + (g.final ? '（ファイナル）' : '') + '　' + p.j + '-' + p.a + '</div>';
+    let j = 0, a = 0;
+    h += g.points.map((pt, pi) => { if (pt.winner === '自') j++; else a++; return logRow(pt, j + '-' + a, gi, pi); }).join('');
+  });
+  $('eLog').innerHTML = h;
+  bindLogEdit($('eLog'));
 }
 
 // ---------- 試合の準備 ----------
