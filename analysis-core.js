@@ -189,8 +189,10 @@ const STA = (function () {
         const w = p.winner === side;
         if (zenSlot) {
           st.zen.t++;
-          if (p.slot === zenSlot && p.col === 'P') st.zen.P++;
-          if (p.slot === zenSlot && p.col === 'M') st.zen.M++;
+          // サーブ・レシーブで決まった・終わったポイント（SA・DF・RA・Rm・2Rm）は前衛の記号から除く
+          const srv = p.special === 'SA' || p.special === 'DF' || p.special === 'RA' || !!p.rm;
+          if (p.slot === zenSlot && !srv && p.col === 'P') st.zen.P++;
+          if (p.slot === zenSlot && !srv && p.col === 'M') st.zen.M++;
         }
         add(st.points, w); add(bt.points, w);
         if (form && !m.single) add(st.forms[form].points, w);
@@ -272,7 +274,7 @@ const STA = (function () {
     ['②2ndサービス時の得点率（守り）', function (s) { return rate(s.serveSecond); }],
     ['③1stレシーブ時の得点率（守り）', function (s) { return rate(s.recvFirst); }],
     ['④2ndレシーブ時の得点率（攻め）', function (s) { return rate(s.recvSecond); }],
-    ['前衛（ペアの前衛の欄の記号）', null],
+    ['前衛（ペアの前衛の欄の記号。サーブ・レシーブで決まったポイントは除く）', null],
     ['前衛率', function (s) { return ratio(s.zen.P + s.zen.M, s.zen.t); }],
     ['前衛得点率', function (s) { return ratio(s.zen.P, s.zen.P + s.zen.M); }],
     ['サーブ（対象の選手が打ったもの）', null],
