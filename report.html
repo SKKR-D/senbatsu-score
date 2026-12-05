@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>選手レポート｜選抜用スコアシステム</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&family=Inter:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+  .sheetA4 { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+  .rhead { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; border-bottom: 3px solid var(--own); padding-bottom: 8px; flex-wrap: wrap; }
+  .rhead .name { font-size: 22px; font-weight: 700; }
+  .rhead .sub { color: var(--dim); font-size: 13px; }
+  .cols2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+  .blk b.t { display: block; font-size: 14px; margin-bottom: 4px; border-left: 4px solid var(--own); padding-left: 6px; }
+  .memo { width: 100%; min-height: 90px; border: 1px solid var(--line2); border-radius: 8px; padding: 8px; font: inherit; font-size: 14px; resize: vertical; }
+  .res-w { color: var(--own); font-weight: 700; } .res-l { color: var(--opp); font-weight: 700; }
+  .note { font-size: 11px; color: var(--dim); }
+  @media print {
+    .sheetA4 { border: 0; padding: 0; gap: 8px; }
+    .rhead .name { font-size: 18px; }
+    .memo { border: 1px solid #999; min-height: 70px; resize: none; }
+    .cols2 { grid-template-columns: 1fr 1fr; gap: 8px; }
+    .kpis { grid-template-columns: repeat(6, 1fr); }
+  }
+</style>
+</head>
+<body>
+<div class="topbar"><div class="row"><a class="icon-btn" href="index.html" aria-label="トップへ戻る">戻る</a><h1>選手レポート</h1></div>
+  <div class="row"><button class="btn small" id="printBtn">印刷・PDF</button></div></div>
+<div class="wrap wide stack">
+  <div id="loading" class="muted">読み込んでいます…</div>
+  <div id="controls" class="card stack no-print hidden">
+    <div class="grid2">
+      <div><label class="label" for="player">選手</label><select class="field" id="player"></select></div>
+      <div><label class="label" for="mode">期間</label><select class="field" id="mode"><option value="all">全期間</option><option value="tour">大会を１つ選ぶ</option><option value="range">日付で選ぶ</option></select></div>
+      <div id="tourBox" class="hidden"><label class="label" for="tour">大会</label><select class="field" id="tour"></select></div>
+      <div id="rangeBox" class="row hidden" style="align-items:flex-end"><div style="flex:1"><label class="label" for="from">開始日</label><input type="date" class="field" id="from"></div><div style="flex:1"><label class="label" for="to">終了日</label><input type="date" class="field" id="to"></div></div>
+    </div>
+    <div class="muted" style="font-size:12px">選手本人に渡す用です。他の選手との比較や、相手チームの分析は載りません。「指導者から」の欄に書いた内容も印刷されます。</div>
+  </div>
+  <div id="result"></div>
+</div>
+
+<script src="common.js"></script>
+<script src="analysis-core.js"></script>
+<script src="report.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+let DB = null, MASTER = null;
+const memoKey = () => 'stsc_rmemo_' + $('player').value + '_' + $('mode').value + '_' + ($('mode').value === 'tour' ? $('tour').value : $('from').value + $('to').value);
+
+function rows(list) { return list.map((r) => '<tr><td>' + esc(r[0]) + '</td><td class="n">' + esc(r[1]) + '</td></tr>').join(''); }
+
+function render() {
+  const pid = $('player').value, mode = $('mode').value;
+  $('tourBox').classList.toggle('hidden', mode !== 'tour');
+  $('rangeBox').classList.toggle('hidden', mode !== 'range');
+  const p = DB.players[pid];
+  if (!p) { $('result').innerHTML = ''; return; }
+  const period = mode === 'tour' ? { mode: 'tours', tours: [$('tour').value] } : mode === 'range' ? { mode: 'range', from: $('from').value, to: $('to').value } : { mode: 'all' };
+  const st = STA.analyze(DB, { kind: 'player', ids: [pid], label: p['氏名'] }, { period });
+  const t = DB.tours[$('tour').value];
+  const perText = mode === 'tour' ? (t ? t['大会名'] : '') : mode === 'range' ? (($('from').value || '最初') + '〜' + ($('to').value || '今日')).replace(/-/g, '/') : '全期間';
+  const posCount = {};
+  st.matches.forEach((x) => { const s = x.slots[0], pos = x.m.slots[s].pos || ''; if (pos) posCount[pos] = (posCount[pos] || 0) + 1; });
+  let h = '<div class="sheetA4">';
+  h += '<div class="rhead"><div><div class="sub">' + esc(REP.team()) + '　個人レポート</div><div class="name">' + (p['番号'] ? 'No.' + esc(p['番号']) + '　' : '') + esc(p['氏名']) + '</div></div>' +
+    '<div class="sub" style="text-align:right">' + esc(perText) + '<br>作成 ' + esc(today()) + '</div></div>';
+  if (!st.matches.length) { $('result').innerHTML = h + '<div class="muted">この期間の試合はありません</div></div>'; return; }
+  const k = (label, val, sub) => '<div class="kpi"><span>' + label + '</span><b>' + val + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>';
+  h += '<div class="kpis">' +
+    k('試合', st.matches.length, st.win + '勝' + st.lose + '敗') +
+    k('ゲーム取得率', STA.pct(st.games.w, st.games.t), st.games.w + '/' + st.games.t) +
+    k('ポイント取得率', STA.pct(st.points.w, st.points.t), st.points.w + '/' + st.points.t) +
+    k('1stが入った割合', STA.pct(st.firstIn, st.served), st.firstIn + '/' + st.served) +
+    k('決め球（P）', st.P, '１試合 ' + (st.P / st.matches.length).toFixed(1)) +
+    k('ミス（M）', st.M, '１試合 ' + (st.M / st.matches.length).toFixed(1)) + '</div>';
+
+  // 試合の結果
+  h += '<div class="blk"><b class="t">試合の結果</b><div class="tablebox"><table class="tbl"><thead><tr><th>日付</th><th>大会・回戦</th><th>ペア</th><th>相手</th><th class="n">結果</th></tr></thead><tbody>';
+  st.matches.forEach((x) => {
+    const m = x.m, mine = x.slots[0], side = x.side, os = side === '自' ? '相' : '自';
+    const partner = [side + 'A', side + 'B'].filter((s) => s !== mine && m.slots[s]).map((s) => m.slots[s].name).join('');
+    const g = m.score.split('-'), sc = side === '自' ? m.score : g[1] + '-' + g[0];
+    h += '<tr><td class="n">' + esc(m.date) + '</td><td>' + esc(m.tourName + ' ' + m.round) + '</td><td>' + esc(partner || '（シングルス）') + '</td><td>' + esc(REP.sideNames(m, os)) + '（' + esc(os === '相' ? m.oppTeam : REP.team()) + '）</td>' +
+      '<td class="n ' + (x.won ? 'res-w' : x.won === false ? 'res-l' : '') + '">' + esc(sc) + ' ' + (x.won === null ? '打切' : x.won ? '勝' : '負') + '</td></tr>';
+  });
+  h += '</tbody></table></div></div>';
+
+  h += '<div class="cols2">';
+  h += '<div class="blk"><b class="t">サーブ</b><table class="tbl"><tbody>' + rows([
+    ['1stが入った割合', STA.ratio(st.firstIn, st.served)],
+    ['1stが入ったときの取得率', STA.rate(st.wonFirst)],
+    ['2ndのときの取得率', STA.rate(st.wonSecond)],
+    ['サービスエース（SA）', st.SA], ['ダブルフォルト（DF）', st.DF]]) + '</tbody></table></div>';
+  h += '<div class="blk"><b class="t">レシーブ</b><table class="tbl"><tbody>' + rows([
+    ['相手の1stが入ったときの取得率', STA.rate(st.recvFirst)],
+    ['相手が2ndのときの取得率', STA.rate(st.recvSecond)],
+    ['レシーブエース（RA）', st.RA], ['レシーブミス（Rm）', st.Rm1], ['セカンドレシーブミス（2Rm）', st.Rm2]]) + '</tbody></table></div>';
+
+  // 打球
+  const shots = STA.SHOTS.filter((s) => st.shotP[s[0]] || st.shotM[s[0]]);
+  h += '<div class="blk"><b class="t">打球ごとの決め球とミス</b><table class="tbl"><thead><tr><th>打球</th><th class="n">決め球 P</th><th class="n">ミス M</th></tr></thead><tbody>' +
+    (shots.length ? shots.map((s) => '<tr><td>' + esc(s[1]) + '</td><td class="n">' + (st.shotP[s[0]] || 0) + '</td><td class="n">' + (st.shotM[s[0]] || 0) + '</td></tr>').join('') : '<tr><td colspan="3" class="muted">打球の記号がありません</td></tr>') +
+    '<tr><td>フォア</td><td class="n">' + st.fbP.F + '</td><td class="n">' + st.fbM.F + '</td></tr><tr><td>バック</td><td class="n">' + st.fbP.B + '</td><td class="n">' + st.fbM.B + '</td></tr></tbody></table></div>';
+  const cTotal = Object.keys(st.course).reduce((a, c) => a + st.course[c], 0);
+  const courses = STA.COURSES.filter((c) => st.course[c[0]]);
+  const misses = STA.MISSES.filter((c) => st.miss[c[0]]);
+  const fouls = STA.FOULS.filter((c) => c[0] !== 'DF' && st.fouls[c[0]]);
+  h += '<div class="blk"><b class="t">決め球のコースとミスの種類</b><table class="tbl"><tbody>' +
+    (courses.length ? courses.map((c) => '<tr><td>コース：' + esc(c[1]) + '</td><td class="n">' + st.course[c[0]] + '（' + Math.round(st.course[c[0]] / cTotal * 100) + '%）</td></tr>').join('') : '') +
+    (misses.length ? misses.map((c) => '<tr><td>ミス：' + esc(c[1]) + '</td><td class="n">' + st.miss[c[0]] + '</td></tr>').join('') : '') +
+    (fouls.length ? fouls.map((c) => '<tr><td>反則など：' + esc(c[1]) + '</td><td class="n">' + st.fouls[c[0]] + '</td></tr>').join('') : '') +
+    (!courses.length && !misses.length && !fouls.length ? '<tr><td class="muted">記号がありません</td></tr>' : '') + '</tbody></table></div>';
+  h += '<div class="blk"><b class="t">場面</b><table class="tbl"><tbody>' + rows([
+    ['デュースでの取得率', STA.rate(st.deuce)],
+    ['ゲームポイントを握ったとき', STA.rate(st.gpFor)],
+    ['ゲームポイントを握られたとき', STA.rate(st.gpAgainst)]]) + '</tbody></table></div>';
+  h += '<div class="blk"><b class="t">ラリーの長さ別の取得率</b><table class="tbl"><tbody>' + rows(STA.RALLY.map((r) => [r[1], STA.rate(st.rally[r[0]])])) + '</tbody></table>' +
+    '<div class="note">ラリーの本数を書いたポイントだけで数えています</div></div>';
+  h += '</div>';
+
+  const tr = REP.trend(st);
+  if (tr) h += '<div class="blk"><b class="t">大会ごとの推移</b>' + tr + '</div>';
+
+  h += '<div class="blk"><b class="t">指導者から</b><textarea class="memo" id="memo" placeholder="よかった点、次に取り組むことなど（書いた内容も印刷されます）"></textarea></div>';
+  h += '<div class="note">率のあとのかっこは（取った数／全体の数）。' + (Object.keys(posCount).length ? 'ポジション：' + Object.keys(posCount).map((p2) => p2 + posCount[p2] + '試合').join('・') + '。' : '') + '記号を書かなかったポイントは、決め球とミスの数に入りません。</div>';
+  h += '</div>';
+  $('result').innerHTML = h;
+  const memo = $('memo');
+  try { memo.value = localStorage.getItem(memoKey()) || ''; } catch (e) {}
+  memo.oninput = () => { try { localStorage.setItem(memoKey(), memo.value); } catch (e) {} };
+  document.title = (p['氏名'] || '') + '_個人レポート_' + perText.replace(/[\/\\:*?"<>|]/g, '');
+}
+
+async function init() {
+  if (!requirePass()) return;
+  try { const d = await REP.load(); DB = d.db; MASTER = d.master; }
+  catch (e) { if (e.auth) { location.href = 'index.html'; return; } $('loading').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; return; }
+  const used = {};
+  DB.matches.forEach((m) => ['自A', '自B'].forEach((s) => { if (m.slots[s]) used[m.slots[s].id] = (used[m.slots[s].id] || 0) + 1; }));
+  const own = MASTER.players.filter((p) => p['区分'] !== '相手').sort((a, b) => (Number(a['番号']) || 999) - (Number(b['番号']) || 999));
+  $('player').innerHTML = own.map((p) => '<option value="' + esc(p['選手ID']) + '">' + (p['番号'] ? 'No.' + esc(p['番号']) + ' ' : '') + esc(p['氏名']) + '（' + (used[p['選手ID']] || 0) + '試合）</option>').join('');
+  const tours = MASTER.tournaments.slice().sort((a, b) => String(b['開始日']).localeCompare(String(a['開始日'])));
+  $('tour').innerHTML = tours.map((t) => '<option value="' + esc(t['大会ID']) + '">' + esc(t['大会名']) + '</option>').join('');
+  const q = new URLSearchParams(location.search);
+  if (q.get('player') && DB.players[q.get('player')]) $('player').value = q.get('player');
+  if (q.get('tour') && DB.tours[q.get('tour')]) { $('mode').value = 'tour'; $('tour').value = q.get('tour'); }
+  $('loading').classList.add('hidden');
+  $('controls').classList.remove('hidden');
+  ['player', 'mode', 'tour', 'from', 'to'].forEach((id) => { $(id).onchange = render; });
+  $('printBtn').onclick = () => window.print();
+  render();
+}
+init();
+</script>
+</body>
+</html>
