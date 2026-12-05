@@ -31,16 +31,29 @@ const PAPER = (function () {
   /** １つのマスの記号を読む（col：P か M） */
   function parseCell(text, col) {
     const raw = String(text == null ? '' : text).trim();
-    const out = { raw: raw, rally: 0, fb: '', shot: '', course: '', miss: '', special: '', rm: '', memo: '', ok: true, warn: '' };
+    const out = { raw: raw, rally: 0, fb: '', shot: '', course: '', miss: '', special: '', rm: '', memo: '', ok: true, warn: '', note: '' };
     if (!raw) { out.ok = false; return out; }
     let t = norm(raw).replace(/\s+/g, '');
     let m;
+    const notes = [];
+    // 記号の前に書いたメモ（例：「オーバーアウト FRm(Bo)」）
+    let pre = '';
+    if ((m = t.match(/^([^\x21-\x7E]+)([\x21-\x7E].*)$/))) { pre = m[1]; t = m[2]; }
+    // 昔の書き方を今の記号に読み替える（FRm→Rm、2FRm→2Rm、FRA→RA、st→sy）
+    const t0 = t;
+    t = t.replace(/^(\d{0,2})[FB](2?Rm|RA)/i, '$1$2').replace(/^(\d{0,2}[FB]?)st(?![a-z])/i, '$1sy');
+    if (t !== t0) notes.push('昔の書き方を読み替えました（' + t0 + ' → ' + t + '）');
+    const finish = function () {
+      if (pre) out.memo = pre + (out.memo ? ' ' + out.memo : '');
+      out.note = notes.join(' ');
+      return out;
+    };
     if ((m = t.match(/^(SA|RA|DF|NO|NT|Dr|DR|IF)(.*)$/))) {
       out.special = m[1];
       out.memo = m[2];
       if (col === 'P' && M_ONLY.indexOf(m[1]) >= 0) out.warn = m[1] + ' はミス（M欄）の記号です';
       if (col === 'M' && P_ONLY.indexOf(m[1]) >= 0) out.warn = m[1] + ' はポイント（P欄）の記号です';
-      return out;
+      return finish();
     }
     if ((m = t.match(/^(2Rm|Rm)(?:\((N|Bo|Ro|Lo|Ci)\)|(N|Bo|Ro|Lo|Ci))?(.*)$/i))) {
       out.rm = /^2/.test(m[1]) ? '2nd' : '1st';
@@ -48,7 +61,7 @@ const PAPER = (function () {
       out.rally = 2;
       out.memo = m[4];
       if (col === 'P') out.warn = 'レシーブミスはM欄の記号です';
-      return out;
+      return finish();
     }
     m = t.match(/^(\d{1,2})?([FB](?!o))?(sy|Lo|tw|Fo|v|sm|Hv|Lv)?(?:\(([^)]*)\)|(Bo|Ro|Lo|Ci|X|／|C|R|L|N)(?![a-z]))?(.*)$/i);
     if (m) {
@@ -59,16 +72,18 @@ const PAPER = (function () {
       if (inner) {
         if (col === 'P') {
           const v = canon(COURSE, inner);
-          if (v) out.course = v; else out.warn = '「' + inner + '」はコースの記号ではありません';
+          if (v) out.course = v;
+          else if (/^st$/i.test(inner)) notes.push('コース「' + inner + '」（ストレート）は左右が分からないので外しました');
+          else out.warn = '「' + inner + '」はコースの記号ではありません';
         } else {
           const v = canon(MISS, inner);
           if (v) out.miss = v; else out.warn = '「' + inner + '」はミスの種類の記号ではありません';
         }
       }
       out.memo = m[6] || '';
-      if (!out.rally && !out.fb && !out.shot && !inner) { out.ok = false; out.memo = raw; out.warn = '記号を読み取れません'; }
+      if (!out.rally && !out.fb && !out.shot && !inner) { out.ok = false; out.memo = raw; out.warn = '記号を読み取れません'; return out; }
     }
-    return out;
+    return finish();
   }
 
   function parseCount(t) {
@@ -137,12 +152,24 @@ const PAPER = (function () {
       });
       const cnt = parseCount(r.count);
       let winner = '';
+      // 記号のない文字だけのマス（メモ）は、もう１つの記号のメモとして扱う
+      if (marks.length > 1) {
+        const memoOnly = (x) => !x.cell.ok && /^[^\x21-\x7E]+$/.test(norm(x.cell.raw).replace(/\s+/g, ''));
+        const real = marks.filter((x) => !memoOnly(x)), memos = marks.filter(memoOnly);
+        if (real.length === 1 && memos.length) {
+          const txt = memos.map((x) => x.cell.raw).join(' ');
+          real[0].cell.memo = txt + (real[0].cell.memo ? ' ' + real[0].cell.memo : '');
+          flag('memo_moved', '「' + txt + '」は ' + LABEL[real[0].slot] + ' ' + real[0].col + '欄の記号のメモとして扱いました', 'info');
+          marks.length = 0; marks.push(real[0]);
+        }
+      }
       if (marks.length > 1) flag('multi_mark', '記号が２か所以上にあります', 'error');
       const mk = marks[0];
       if (mk) {
         winner = mk.col === 'P' ? sideOf(mk.slot) : other(sideOf(mk.slot));
         if (!mk.cell.ok) flag('unreadable', LABEL[mk.slot] + ' ' + mk.col + '欄：' + (mk.cell.warn || '記号を読み取れません'), 'error');
         else if (mk.cell.warn) flag('symbol', LABEL[mk.slot] + ' ' + mk.col + '欄：' + mk.cell.warn, 'error');
+        if (mk.cell.note) flag('note', mk.cell.note, 'info');
       } else if (cnt) {
         // 記号なし：カウントの増えた方
         const dj = cnt[0] - g.sc['自'], da = cnt[1] - g.sc['相'];
@@ -176,7 +203,12 @@ const PAPER = (function () {
       g.points.push(p);
       g.sc[winner]++;
       out.point = p; out.gameNo = g.n; out.score = g.sc['自'] + '-' + g.sc['相'];
-      if (cnt && (cnt[0] !== g.sc['自'] || cnt[1] !== g.sc['相'])) flag('count', 'ポイントカウント「' + norm(r.count) + '」と記号から数えたスコア「' + out.score + '」が合いません', 'error');
+      if (cnt && (cnt[0] !== g.sc['自'] || cnt[1] !== g.sc['相'])) {
+        flag('count', 'ポイントカウント「' + norm(r.count) + '」と記号から数えたスコア「' + out.score + '」が合いません', 'error');
+        // 書かれたカウントが１ポイント分の進み方なら、次の行からはそのカウントに合わせる（間違いが後ろの行に広がらないように）
+        const before = g.sc['自'] + g.sc['相'] - 1;
+        if (cnt[0] + cnt[1] === before + 1) { g.sc['自'] = cnt[0]; g.sc['相'] = cnt[1]; }
+      }
       // ゲームの終わり
       const a = g.sc['自'], b = g.sc['相'], T = g.target;
       if ((a >= T || b >= T) && Math.abs(a - b) >= 2) {
