@@ -404,6 +404,10 @@ function applyHeader(h) {
     if (y.length !== 4) y = String(new Date().getFullYear());
     $('sDate').value = y + '/' + mo.padStart(2, '0') + '/' + dy.padStart(2, '0');
   }
+  // 回戦と試合形式（新しい用紙だけにある欄。空なら今の選択のまま）
+  if (norm(h.round)) $('sRound').value = h.round;
+  const gm = norm(h.games).replace(/[^0-9]/g, '');
+  if (['5', '7', '9'].indexOf(gm) >= 0) { setup.maxG = gm; setSeg('sMax', gm); }
   // シングルスかダブルスか：Ｂの欄に何も書かれていなければシングルス
   const single = !norm(h.jB_name) && !norm(h.jB_no) && !norm(h.aB_name) && !!(norm(h.jA_name) || norm(h.jA_no));
   setup.type = single ? 'S' : 'D'; setSeg('sType', setup.type);
