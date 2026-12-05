@@ -91,11 +91,8 @@
     <div id="pages" class="stack"></div>
     <div class="err" id="e2"></div>
     <div id="aiNote" class="muted"></div>
-    <div class="aibtns">
-      <button class="btn main" id="readFlash" data-kind="flash" disabled><b>Flashで読み取る</b><small id="yenFlash"></small></button>
-      <button class="btn dark" id="readPro" data-kind="pro" disabled><b>Proで読み取る</b><small id="yenPro"></small></button>
-    </div>
-    <div class="muted" style="font-size:12px">Flash：安くて速い。Pro：崩れた字に強いが高い。金額は１枚あたりの目安です（使うほど実際の平均に近づきます）。</div>
+    <div class="aibtns" id="aiBtns"></div>
+    <div class="muted" id="aiHelp" style="font-size:12px"></div>
     <div class="muted" id="readMsg"></div>
     <button class="btn" id="manualBtn">読み取らずに手で入力する</button>
   </div>
@@ -252,9 +249,9 @@ function drawPages() {
   box.querySelectorAll('[data-up]').forEach((b) => { b.onclick = () => { const i = Number(b.dataset.up); [PAGES[i - 1], PAGES[i]] = [PAGES[i], PAGES[i - 1]]; drawPages(); }; });
   box.querySelectorAll('[data-del]').forEach((b) => { b.onclick = () => { PAGES.splice(Number(b.dataset.del), 1); drawPages(); }; });
   const ready = PAGES.length && PAGES.every((p) => p.page);
-  $('readFlash').disabled = $('readPro').disabled = !ready || !AI.hasKey || reading;
+  $('aiBtns').querySelectorAll('button').forEach((b) => { b.disabled = !ready || !aiReady() || reading; });
   drawYen();
-  $('aiNote').textContent = AI.hasKey ? '' : 'Geminiの設定（APIキー）がまだなので、読み取りは使えません。手で入力することはできます。';
+  $('aiNote').textContent = aiReady() ? '' : '画像AIの設定（APIキー）がまだなので、読み取りは使えません。手で入力することはできます。';
 }
 
 /** 位置合わせ：３つの黒い四角に丸を合わせる */
@@ -309,9 +306,20 @@ function emptyRow(sheet, line) {
 }
 
 let reading = false;
+// 読み取りに使うAI：Claude のキーがあれば Claude（Sonnet・Opus）、なければ Gemini（Flash・Pro）
+const AI_NAME = { flash: 'Flash', pro: 'Pro', sonnet: 'Sonnet', opus: 'Opus' };
+const AI_PAIR = { flash: 'pro', pro: 'flash', sonnet: 'opus', opus: 'sonnet' };
+function aiKinds() { return AI.hasClaude ? ['sonnet', 'opus'] : ['flash', 'pro']; }
+function aiReady() { return !!(AI.hasClaude || AI.hasKey); }
+function drawAiBtns() {
+  $('aiBtns').innerHTML = aiKinds().map((k, i) => '<button class="btn ' + (i ? 'dark' : 'main') + '" id="read_' + k + '" data-kind="' + k + '" disabled><b>' + AI_NAME[k] + 'で読み取る</b><small id="yen_' + k + '"></small></button>').join('');
+  $('aiBtns').querySelectorAll('button').forEach((b) => { b.onclick = () => readAll(b.dataset.kind); });
+  $('aiHelp').textContent = (AI.hasClaude ? 'Claudeで読み取ります。Sonnet：速くて安い。Opus：崩れた字にいちばん強いが高い。' : 'Geminiで読み取ります。Flash：安くて速い。Pro：崩れた字に強いが高い。') + '金額は１枚あたりの目安です（使うほど実際の平均に近づきます）。';
+}
 function drawYen() {
-  ['flash', 'pro'].forEach((k) => {
-    const a = AI[k], el = $(k === 'pro' ? 'yenPro' : 'yenFlash');
+  aiKinds().forEach((k) => {
+    const a = AI[k], el = $('yen_' + k);
+    if (!el) return;
     el.textContent = a && a.yen ? '１枚 約' + a.yen + '円' + (PAGES.length > 1 ? '（' + PAGES.length + '枚で約' + a.yen * PAGES.length + '円）' : '') : '';
   });
 }
@@ -323,9 +331,9 @@ async function readAll(kind) {
   SUMMARY = null; USAGE = { input: 0, output: 0, model: '', kind, yen: 0 };
   let header = null;
   for (let i = 0; i < PAGES.length; i++) {
-    $('readMsg').textContent = (kind === 'pro' ? 'Pro' : 'Flash') + 'で読み取っています… ' + (i + 1) + '/' + PAGES.length + '枚目（１枚20〜90秒）';
+    $('readMsg').textContent = AI_NAME[kind] + 'で読み取っています… ' + (i + 1) + '/' + PAGES.length + '枚目（１枚20〜120秒）';
     try {
-      const r = await api('readSheet', { image: SHEETIMG.aiImage(PAGES[i].page), kind });
+      const r = await api('readSheet', { image: SHEETIMG.aiImage(PAGES[i].page, kind), kind });
       const byLine = {};
       (r.lines || []).forEach((l) => { if (l.line >= 1 && l.line <= 45) byLine[l.line] = l; });
       for (let k = 1; k <= 45; k++) {
@@ -496,14 +504,14 @@ function renderReview() {
   BUILT.flags.concat(sumDiffs.map((m) => ({ level: 'warn', msg: m }))).forEach((f) => { h += '<span class="flag ' + f.level + '">' + esc(f.msg) + '</span>'; });
   if (USAGE.model) {
     h += '<div class="muted" style="font-size:12px">読み取り：' + esc(USAGE.model) + '（入力 ' + USAGE.input + '・出力 ' + USAGE.output + ' トークン）</div>';
-    const other = USAGE.kind === 'pro' ? 'flash' : 'pro';
-    if (AI.hasKey && PAGES.every((p) => p.page)) h += '<button class="btn small" id="reread" style="align-self:flex-start">' + (other === 'pro' ? 'Pro' : 'Flash') + 'で読み直して比べる' + (AI[other] && AI[other].yen ? '（約' + AI[other].yen * PAGES.length + '円）' : '') + '</button>';
+    const other = AI_PAIR[USAGE.kind] || 'pro';
+    if ((other === 'sonnet' || other === 'opus' ? AI.hasClaude : AI.hasKey) && PAGES.every((p) => p.page)) h += '<button class="btn small" id="reread" style="align-self:flex-start">' + AI_NAME[other] + 'で読み直して比べる' + (AI[other] && AI[other].yen ? '（約' + AI[other].yen * PAGES.length + '円）' : '') + '</button>';
   }
   h += '<div class="muted" style="font-size:12px">行をタップすると、その行を直せます。</div>';
   $('sumCard').innerHTML = h;
   if ($('reread')) $('reread').onclick = () => {
     if (!confirm('読み直すと、この画面で直した内容は消えます。読み直しますか？')) return;
-    const kind = USAGE.kind === 'pro' ? 'flash' : 'pro';
+    const kind = AI_PAIR[USAGE.kind] || 'pro';
     step(2); drawPages(); readAll(kind);
   };
 
@@ -628,7 +636,7 @@ async function boot() {
   $('sOppTeam').oninput = drawOppList;
   try { master = JSON.parse(localStorage.getItem(MASTER_KEY) || 'null') || master; } catch (e) {}
   setup.maxG = localStorage.getItem('stsc_imp_maxG') || setup.maxG; setSeg('sMax', setup.maxG);
-  fillTournaments(); drawSetup(); step(2); drawPages();
+  fillTournaments(); drawSetup(); step(2); drawAiBtns(); drawPages();
   try {
     const r = await api('master');
     master = r.data || r;
@@ -637,14 +645,12 @@ async function boot() {
     fillTournaments(); drawSetup();
   } catch (e) { if (e.auth) { location.href = 'index.html'; return; } toast('名簿を読み込めませんでした（前に読み込んだ名簿を使います）'); }
   try { AI = await api('aiStatus') || AI; } catch (e) {}
-  drawYen();
+  drawAiBtns(); drawPages();
 }
 $('to2').onclick = () => { const e = readSetup(); $('e1').textContent = e; if (!e) toReview(); };
 $('back1').onclick = () => { INFO = null; step(2); drawPages(); };
 $('back2').onclick = () => { step(1); $('headMsg').innerHTML = ''; };
 $('fileIn').onchange = (e) => { const f = [...e.target.files]; e.target.value = ''; addFiles(f); };
-$('readFlash').onclick = () => readAll('flash');
-$('readPro').onclick = () => readAll('pro');
 $('manualBtn').onclick = manual;
 $('onlyFlag').onchange = renderReview;
 $('showEmpty').onchange = renderReview;
