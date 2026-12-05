@@ -211,7 +211,8 @@ function run() {
   h += '<div class="card"><b>成績の比較</b><div class="muted">率のあとのかっこは（取った数／全体の数）</div>' + REP.compare(stats) + '</div>';
   h += REP.breakdowns(stats);
   stats.forEach((st) => {
-    h += '<h2 class="sec">' + esc(st.subject.label) + '</h2>';
+    const own1 = st.subject.kind === 'player' && DB.players[st.subject.ids[0]] && DB.players[st.subject.ids[0]]['区分'] !== '相手';
+    h += '<h2 class="sec">' + esc(st.subject.label) + (own1 ? ' <a class="no-print" style="font-size:13px;font-weight:400" href="report.html?player=' + encodeURIComponent(st.subject.ids[0]) + (state.period.mode === 'tours' && state.period.tours.length === 1 ? '&tour=' + encodeURIComponent(state.period.tours[0]) : '') + '">選手レポート（選手に渡す用）</a>' : '') + '</h2>';
     h += '<div class="card"><b>得点・失点への関わり</b>' + REP.involvement(st) + '</div>';
     if (st.subject.kind !== 'player' || Object.keys(st.forms).length) h += '<div class="card"><b>陣形別の成績</b>' + REP.forms(st) + '</div>';
     const tr = REP.trend(st);
