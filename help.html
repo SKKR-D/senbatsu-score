@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>使い方｜選抜用スコアシステム</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&family=Inter:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+  .doc h2 { font-size: 17px; margin: 18px 0 6px; padding-left: 8px; border-left: 5px solid var(--own); }
+  .doc h3 { font-size: 15px; margin: 12px 0 4px; }
+  .doc p, .doc li { font-size: 14px; line-height: 1.75; }
+  .doc ol, .doc ul { padding-left: 1.4em; margin: 4px 0; }
+  .doc .toc a { display: block; padding: 6px 0; font-size: 14px; }
+  .doc code { background: #F1F5F9; border-radius: 4px; padding: 0 4px; font-family: Inter, monospace; }
+  .doc .tip { background: #EFF6FF; border-radius: 10px; padding: 8px 12px; font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="topbar"><div class="row"><a class="icon-btn" href="index.html" aria-label="トップへ戻る">戻る</a><h1>使い方</h1></div>
+  <div class="row"><button class="btn small no-print" onclick="window.print()">印刷</button></div></div>
+<div class="wrap stack doc">
+  <div class="card toc">
+    <a href="#start">１　はじめに</a>
+    <a href="#record">２　試合をスマホで記録する</a>
+    <a href="#paper">３　紙のスコアシートを取り込む</a>
+    <a href="#list">４　試合一覧（写真・直す・削除）</a>
+    <a href="#analysis">５　大会ダッシュボード・分析・選手レポート</a>
+    <a href="#symbols">６　記号の一覧</a>
+    <a href="#trouble">７　困ったとき</a>
+  </div>
+
+  <div class="card">
+    <h2 id="start">１　はじめに</h2>
+    <ul>
+      <li>アドレス：<code>https://skkr-d.github.io/senbatsu-score/</code></li>
+      <li>最初に「指導者パスコード」を入れます。パスコードは指導者だけで共有してください。</li>
+      <li>スマホのホーム画面に追加すると、アプリのように開けます（iPhone：共有ボタン →「ホーム画面に追加」、Android：メニュー →「ホーム画面に追加」）。</li>
+      <li>選手と大会は「選手・大会の登録」で先に登録します。相手の選手は、試合を確定したときに自動で登録されます。</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2 id="record">２　試合をスマホで記録する</h2>
+    <h3>試合の準備</h3>
+    <ol>
+      <li>トップの「試合を記録する」を押します。</li>
+      <li>大会、回戦、性別、種目、試合形式を選びます。</li>
+      <li>自チームの選手を名簿から選び、前・後・両（前衛・後衛・両方）を押します。プレーヤーＡがクロスでレシーブする選手、Ｂが逆クロスでレシーブする選手です。</li>
+      <li>相手チーム名と相手の選手名を入れ、ポジションが分かれば押します。</li>
+      <li>最初のサーバーを選んで「試合開始」を押します。</li>
+    </ol>
+    <h3>ポイントの入れ方</h3>
+    <ul>
+      <li>決めた選手の「ポイント」、またはミスした選手の「ミス」を押し、打球などの記号を選んで「確定」します。記号を選ばずに「記号なしで確定」もできます。</li>
+      <li>誰が決めたか分からないときは「自の得点」「相の得点」（記号なし）を押します。</li>
+      <li>1stサーブが入らなかったら、先に「1stフォルト」を押します。２回続けると自動でダブルフォルトになります。</li>
+      <li>間違えたら「戻す」で１つ前に戻ります。ゲームの最初には、サーブの順番を聞かれます。</li>
+    </ul>
+    <h3>終わったら</h3>
+    <ul>
+      <li>試合が終わると確定の画面になります。記録の行を押すと、記号や1stの○×を直せます。</li>
+      <li>「記録を確定して送る」でスプレッドシートに保存されます。</li>
+      <li>途中で終わる試合は、右上のメニューから「試合を打ち切りにする」を選びます。</li>
+    </ul>
+    <div class="tip">電波がなくても入力は続けられます。入力はその端末に残り、電波が戻ると自動で送ります。トップの「ほかの端末で入力中の試合」から、別の端末で続きを入力することもできます。</div>
+  </div>
+
+  <div class="card">
+    <h2 id="paper">３　紙のスコアシートを取り込む</h2>
+    <h3>書くとき</h3>
+    <ul>
+      <li>１行に１ポイント。ゲームの区切りは線を引いて１行あけます。</li>
+      <li>1st欄に○×、決めた選手のP欄かミスした選手のM欄に記号を書き、中央にポイントカウントを書きます。</li>
+      <li>シングルスはプレーヤーＡの欄に書きます。１枚に入らないときは２枚目に続けて「（　）枚目」に番号を書きます。</li>
+    </ul>
+    <h3>撮るとき</h3>
+    <ul>
+      <li>用紙の左上・左下・右下の<b>黒い四角</b>が必ず入るように、真上から撮ります。影や指が表にかからないようにします。</li>
+    </ul>
+    <h3>取り込む</h3>
+    <ol>
+      <li>トップの「紙のスコアシートを取り込む」で、試合の情報を選びます（用紙の名前の欄はAIに送りません）。</li>
+      <li>写真かPDFを選びます。黒い四角が見つからないときは「位置を合わせる」で赤い丸を合わせます。</li>
+      <li>「Flashで読み取る」か「Proで読み取る」を押します。ボタンの金額は１枚あたりの目安です。Flashは安くて速く、Proは崩れた字に強いが高めです。</li>
+      <li>確認画面で、<span style="color:#B91C1C">赤</span>の行（直す必要あり）と<span style="color:#B45309">黄</span>の行（念のため確認）を見ます。行を押すと、マスの画像を見ながら直せます。</li>
+      <li>「この内容で保存する」を押すと、試合と用紙の画像が保存されます。</li>
+    </ol>
+    <div class="tip">読み取りが合わないときは、確認画面の「Proで読み直して比べる」でもう一方のモデルで読み直せます。Geminiが使えないときは「読み取らずに手で入力する」で同じ画面から打ち込めます。</div>
+  </div>
+
+  <div class="card">
+    <h2 id="list">４　試合一覧（写真・直す・削除）</h2>
+    <ul>
+      <li>大会ごとに試合が並びます。試合を押すと、選手ごとのP・M・1stと、ゲームごとのポイントの流れが出ます。</li>
+      <li>「写真を追加する」で、スコアシートの写真を試合に付けられます。</li>
+      <li>「この試合を直す」で入力画面に戻して直せます。直したら、もう一度「記録を確定して送る」を押します。</li>
+      <li>「この試合を削除」は元に戻せません。試しに入れた試合を消すときに使います。</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2 id="analysis">５　大会ダッシュボード・分析・選手レポート</h2>
+    <ul>
+      <li><b>大会ダッシュボード</b>：大会を選ぶと、チームの成績、ペアと選手の成績、対戦相手と比べた傾向、試合一覧が１画面に出ます。</li>
+      <li><b>分析</b>：対象（選手・ペア・自チーム全体・相手チーム・グループ）、期間、絞り込みを選びます。対象を複数足すと横に並べて比べられます。相手チームや相手の選手で絞り込むと、対戦履歴になります。</li>
+      <li><b>選手レポート</b>：選手本人に渡す１人分のレポートです。他の選手との比較や相手の分析は載りません。「指導者から」の欄に書いた内容も印刷されます。ダッシュボードの選手名の下、または分析画面から開けます。</li>
+      <li>どの画面も「印刷・PDF」でA4に印刷できます。PDFにするときは、印刷画面の送信先で「PDFに保存」を選びます。</li>
+      <li>率のあとのかっこは（取った数／全体の数）です。数が少ないときは率だけで判断しないでください。</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2 id="symbols">６　記号の一覧</h2>
+    <p>書く順番：①ラリー本数　②フォア・バック　③打球　④かっこの中にコース（P欄）かミスの種類（M欄）。例：<code>5 F sy (Bo)</code></p>
+    <div class="tablebox"><table class="tbl"><tbody>
+      <tr><td>② フォア・バック</td><td>F フォア、B バック</td></tr>
+      <tr><td>③ 打球</td><td>sy シュート、Lo ロビング、tw ツイスト、Fo フォロー、v ボレー、sm スマッシュ、Hv ハイボレー、Lv ローボレー</td></tr>
+      <tr><td>④ コース（P欄）</td><td>X クロス、／ 逆クロス、C センター、R 右ストレート、L 左ストレート</td></tr>
+      <tr><td>④ ミスの種類（M欄）</td><td>N ネット、Bo バックアウト、Ro 右サイドアウト、Lo 左サイドアウト、Ci チップ</td></tr>
+      <tr><td>エース（P欄）</td><td>SA サービスエース、RA レシーブエース</td></tr>
+      <tr><td>レシーブミス（M欄）</td><td>Rm レシーブミス、2Rm セカンドレシーブミス（例：<code>2Rm(N)</code>）</td></tr>
+      <tr><td>反則など（M欄）</td><td>DF ダブルフォルト、NO ネットオーバー、NT ネットタッチ、Dr ドリブル、DR ダイレクト、IF インターフェア</td></tr>
+    </tbody></table></div>
+    <p>ラリー本数はサーブを１本目として数えます。記号は、そのポイントを決めた選手・ミスの原因になった選手の欄に書きます。</p>
+  </div>
+
+  <div class="card">
+    <h2 id="trouble">７　困ったとき</h2>
+    <ul>
+      <li><b>「パスコードが違います」と出る</b>：パスコードが変わった可能性があります。管理者に確認してください。</li>
+      <li><b>「未送信」のまま</b>：電波の届く所で画面を開くと自動で送ります。端末に残っているので、消えることはありません。</li>
+      <li><b>読み取りの金額が気になる</b>：ボタンの金額は目安です。Gemini の利用額には月の上限を設定しています。</li>
+      <li><b>試しに入れた試合や選手</b>：試合は「試合一覧」から削除、選手は「選手・大会の登録」の「修正」で「試合の準備で選べるようにする」を「しない」にします。</li>
+    </ul>
+  </div>
+</div>
+<script src="common.js"></script>
+</body>
+</html>
