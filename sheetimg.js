@@ -163,8 +163,15 @@ const SHEETIMG = (function () {
     return c.toDataURL('image/jpeg', quality || 0.85);
   }
 
-  /** 画像AIに送る部分（見出しの P・M の行から下、名前の欄は入らない） */
-  function aiImage(page) { return crop(page, AI_CROP, 0.85); }
+  /** 画像AIに送る部分（用紙の上の欄から表の下まで）。Claude には、縮められずに読める大きさ（約4,700トークン）で送る */
+  function aiImage(page, kind) {
+    if (kind === 'sonnet' || kind === 'opus') {
+      const s = page.width / PAGE[0], w = (AI_CROP[2] - AI_CROP[0]) * s, h = (AI_CROP[3] - AI_CROP[1]) * s;
+      const k = Math.min(1, Math.sqrt(4700 * 28 * 28 / (w * h)));
+      return crop(page, AI_CROP, 0.9, Math.floor(w * k));
+    }
+    return crop(page, AI_CROP, 0.85);
+  }
   /** ドライブに残す用紙全体 */
   function saveImage(page) { return crop(page, [0, 0, PAGE[0], PAGE[1]], 0.8, 1860); }
   /** 確認画面で使う、表の部分の画像（REVIEW_BOX の範囲） */
