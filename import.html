@@ -44,10 +44,15 @@
 <body>
 <div class="topbar"><div class="row"><a class="icon-btn" href="index.html" aria-label="トップへ戻る">戻る</a><h1>紙のスコアシートを取り込む</h1></div></div>
 <div class="wrap stack">
-  <div class="steps"><span data-s="1">１ 試合の情報</span><span data-s="2">２ 用紙</span><span data-s="3">３ 確認</span><span data-s="4">４ 保存</span></div>
+  <div class="steps"><span data-s="2">１ 用紙</span><span data-s="1">２ 試合の情報</span><span data-s="3">３ 確認</span><span data-s="4">４ 保存</span></div>
 
-  <!-- １ 試合の情報（用紙の上の部分は画像AIに送らないので、ここで選ぶ） -->
+  <!-- ２ 試合の情報（用紙の上の欄から読み取ったものを確かめる） -->
   <div id="v1" class="stack hidden">
+    <div class="card stack hidden" id="headCard">
+      <b>用紙の上の欄</b>
+      <canvas id="headImg" style="width:100%;border:1px solid var(--line);border-radius:4px"></canvas>
+      <div id="headMsg" style="font-size:14px"></div>
+    </div>
     <div class="row" style="align-items:flex-end">
       <div style="flex:2;min-width:0"><label class="label" for="sTour">大会</label><select class="field" id="sTour"></select></div>
       <div style="flex:1;min-width:0"><label class="label" for="sRound">回戦</label><input class="field" id="sRound" placeholder="例：２回戦"></div>
@@ -72,14 +77,15 @@
     </div>
     <datalist id="dlTeams"></datalist><datalist id="dlOpp"></datalist>
     <div class="err" id="e1"></div>
-    <button class="btn main" id="to2">次へ（用紙を選ぶ）</button>
+    <button class="btn main" id="to2">次へ（記録を確かめる）</button>
+    <button class="btn" id="back1">用紙に戻る</button>
   </div>
 
   <!-- ２ 用紙 -->
   <div id="v2" class="stack hidden">
     <div class="card stack">
       <b>スコアシートの写真かPDFを選ぶ</b>
-      <div class="muted">１試合に２枚以上あるときは、１枚目から順に入れてください。写真は用紙全体（四すみの黒い四角まで）が入るように、真上から撮ってください。</div>
+      <div class="muted">１試合に２枚以上あるときは、１枚目から順に入れてください。写真は用紙全体（四すみの黒い四角まで）が入るように、真上から撮ってください。１枚目の上の欄（日付・大会名・チーム名・名前）も読み取ります。</div>
       <label class="btn" style="display:flex;align-items:center;justify-content:center">写真・PDFを選ぶ<input type="file" id="fileIn" accept="image/*,application/pdf" multiple hidden></label>
     </div>
     <div id="pages" class="stack"></div>
@@ -92,7 +98,6 @@
     <div class="muted" style="font-size:12px">Flash：安くて速い。Pro：崩れた字に強いが高い。金額は１枚あたりの目安です（使うほど実際の平均に近づきます）。</div>
     <div class="muted" id="readMsg"></div>
     <button class="btn" id="manualBtn">読み取らずに手で入力する</button>
-    <button class="btn" id="back1">試合の情報に戻る</button>
   </div>
 
   <!-- ３ 確認 -->
@@ -105,7 +110,7 @@
     <div class="card" id="rowList"></div>
     <div class="err" id="e3"></div>
     <button class="btn main" id="saveBtn">この内容で保存する</button>
-    <button class="btn" id="back2">用紙に戻る</button>
+    <button class="btn" id="back2">試合の情報に戻る</button>
   </div>
 
   <!-- ４ 保存 -->
@@ -126,6 +131,7 @@ let master = { players: [], tournaments: [] };
 let team = localStorage.getItem(TEAM_KEY) || '自チーム';
 const setup = { gender: '男子', type: 'D', maxG: '7', pos: { jA: '', jB: '', aA: '', aB: '' } };
 let INFO = null;   // 試合の情報（v1で決めたもの）
+let HEADER = null; // 用紙の上の欄（読み取り結果）
 let PAGES = [];    // { name, src, marks, auto, page, review, img }
 let ROWS = [];     // { sheet, line, sep, count, cells }
 let SUMMARY = null;
@@ -200,9 +206,10 @@ function readSetup() {
   if (!aA || (!single && !aB)) return '相手の選手名を入れてください';
   const scorer = $('sScorer').value.trim();
   localStorage.setItem('stsc_scorer', scorer);
+  localStorage.setItem('stsc_imp_maxG', setup.maxG);
   const mk = (p, slot) => ({ id: p['選手ID'], name: p['氏名'], no: p['番号'] || '', pos: setup.pos[slot] || p['ふだんのポジション'] || '' });
   INFO = {
-    meta: { tournamentId: tour['大会ID'], tournamentName: tour['大会名'], round: $('sRound').value.trim(), date: $('sDate').value.trim() || today(), gender: setup.gender, type: setup.type, maxG: Number(setup.maxG), scorer },
+    meta: { tournamentId: tour['大会ID'], tournamentName: tour['大会名'], round: $('sRound').value.trim(), date: $('sDate').value.trim() || today(), gender: setup.gender, type: setup.type, maxG: Number(setup.maxG), scorer, venue: HEADER && HEADER.venue || '', weather: HEADER && HEADER.weather || '' },
     oppTeam, slots: { jA: mk(jA, 'jA'), aA: { id: '', name: aA, no: '', pos: setup.pos.aA } }
   };
   if (!single) { INFO.slots.jB = mk(jB, 'jB'); INFO.slots.aB = { id: '', name: aB, no: '', pos: setup.pos.aB }; }
@@ -314,6 +321,7 @@ async function readAll(kind) {
   reading = true; drawPages();
   const rows = [];
   SUMMARY = null; USAGE = { input: 0, output: 0, model: '', kind, yen: 0 };
+  let header = null;
   for (let i = 0; i < PAGES.length; i++) {
     $('readMsg').textContent = (kind === 'pro' ? 'Pro' : 'Flash') + 'で読み取っています… ' + (i + 1) + '/' + PAGES.length + '枚目（１枚20〜90秒）';
     try {
@@ -329,6 +337,7 @@ async function readAll(kind) {
         rows.push(row);
       }
       if (r.summary && Object.values(r.summary).some((v) => v && (typeof v === 'string' ? v : Object.values(v).some(Boolean)))) SUMMARY = r.summary;
+      if (!header && r.header && Object.values(r.header).some(Boolean)) header = r.header;
       if (r.usage) { USAGE.input += r.usage.input; USAGE.output += r.usage.output; USAGE.model = r.usage.model; USAGE.yen = r.usage.yen; }
     } catch (e) {
       $('e2').textContent = (i + 1) + '枚目：' + e.message;
@@ -340,7 +349,9 @@ async function readAll(kind) {
   try { AI = await api('aiStatus') || AI; } catch (e) {}
   drawPages();
   ROWS = rows;
-  toReview();
+  if (INFO) { toReview(); return; }   // 読み直しのときは、確かめた試合の情報をそのまま使う
+  HEADER = header;
+  toInfo(true);
 }
 function manual() {
   ROWS = [];
@@ -348,7 +359,86 @@ function manual() {
   for (let i = 1; i <= n; i++) for (let k = 1; k <= 45; k++) ROWS.push(emptyRow(i, k));
   SUMMARY = null; USAGE = { input: 0, output: 0, model: '' };
   $('showEmpty').checked = true;
-  toReview();
+  if (INFO) toReview(); else toInfo(false);
+}
+
+// ---------- 読み取った上の欄を、試合の情報に入れる ----------
+const norm = (s) => String(s || '').normalize('NFKC').replace(/[\s・]/g, '');
+function normPos(s) { s = String(s || ''); return /両/.test(s) ? '両方' : /前/.test(s) ? '前衛' : /後/.test(s) ? '後衛' : ''; }
+function setSeg(id, v) { $(id).querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === v)); }
+function findOwn(no, name) {
+  const list = master.players.filter((p) => p['区分'] === '選抜' && p['使用'] !== 'しない');
+  const nm = norm(name), n = norm(no).replace(/[^0-9]/g, '');
+  let hit = nm ? list.find((p) => norm(p['氏名']) === nm) : null;
+  if (!hit && n) { const c = list.filter((p) => String(p['番号']) === n); if (c.length === 1) hit = c[0]; }
+  if (!hit && nm) {
+    const c = list.filter((p) => { const q = norm(p['氏名']); return q && (q.startsWith(nm) || nm.startsWith(q) || (nm.length >= 2 && q.includes(nm))); });
+    if (c.length === 1) hit = c[0];
+  }
+  return hit || null;
+}
+function applyHeader(h) {
+  const msgs = [];
+  const nameOf = (no, name) => (name || '') + (no ? '（No.' + no + '）' : '');
+  // 大会
+  const tn = norm(h.tournament);
+  if (tn) {
+    const t = master.tournaments.find((x) => norm(x['大会名']) === tn) ||
+      master.tournaments.find((x) => { const q = norm(x['大会名']); return q && (q.includes(tn) || tn.includes(q)); });
+    if (t) $('sTour').value = t['大会ID'];
+    else msgs.push('大会名「' + h.tournament + '」は登録されていないので、いちばん新しい大会を選んでいます');
+  }
+  // 日付
+  const mo = norm(h.month).replace(/[^0-9]/g, ''), dy = norm(h.day).replace(/[^0-9]/g, '');
+  if (mo && dy && Number(mo) <= 12 && Number(dy) <= 31) {
+    let y = norm(h.year).replace(/[^0-9]/g, '');
+    if (y.length === 2) y = '20' + y;
+    if (y.length !== 4) y = String(new Date().getFullYear());
+    $('sDate').value = y + '/' + mo.padStart(2, '0') + '/' + dy.padStart(2, '0');
+  }
+  // シングルスかダブルスか：Ｂの欄に何も書かれていなければシングルス
+  const single = !norm(h.jB_name) && !norm(h.jB_no) && !norm(h.aB_name) && !!(norm(h.jA_name) || norm(h.jA_no));
+  setup.type = single ? 'S' : 'D'; setSeg('sType', setup.type);
+  // 自チームの選手
+  const own = { jA: findOwn(h.jA_no, h.jA_name), jB: single ? null : findOwn(h.jB_no, h.jB_name) };
+  const g = (own.jA && own.jA['性別']) || (own.jB && own.jB['性別']);
+  if (g) { setup.gender = g; setSeg('sGender', g); }
+  ['jA', 'jB', 'aA', 'aB'].forEach((s) => { setup.pos[s] = normPos(h[s + '_pos']) || (own[s] && own[s]['ふだんのポジション']) || ''; });
+  $('sOppTeam').value = h.oppTeam || '';
+  drawSetup();
+  ['jA', 'jB'].forEach((s) => {
+    const el = $('sel' + s.toUpperCase());
+    if (!el) return;
+    el.value = own[s] ? own[s]['選手ID'] : '';
+    if (!own[s] && (h[s + '_name'] || h[s + '_no'])) msgs.push(LABEL[s] + 'の「' + nameOf(h[s + '_no'], h[s + '_name']) + '」が名簿に見つかりません。選んでください');
+  });
+  if ($('inAA')) $('inAA').value = h.aA_name || '';
+  if ($('inAB')) $('inAB').value = h.aB_name || '';
+  return msgs;
+}
+/** 試合の情報の画面へ（読み取ったときは上の欄を入れておく） */
+function toInfo(read) {
+  step(1);
+  const pg = PAGES[0] && PAGES[0].page;
+  $('headCard').classList.toggle('hidden', !pg);
+  if (pg) {
+    // 左半分（日付・自チーム）と右半分（大会名・相手チーム）を上下に並べる
+    const c = $('headImg'), k = pg.width / SHEETIMG.PAGE[0], Y = [70, 340], z = 1.5;
+    const halves = [[40, 625], [610, 1200]], w = 590 * z, hh = (Y[1] - Y[0]) * z;
+    c.width = w; c.height = hh * 2 + 4;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#94A3B8'; ctx.fillRect(0, 0, c.width, c.height);
+    halves.forEach((X, i) => ctx.drawImage(pg, X[0] * k, Y[0] * k, (X[1] - X[0]) * k, (Y[1] - Y[0]) * k, 0, i * (hh + 4), (X[1] - X[0]) * z, hh));
+  }
+  let msg = '';
+  if (read && HEADER) {
+    const msgs = applyHeader(HEADER);
+    msg = '<div class="ok">用紙の上の欄から読み取りました。写真と比べて、違うところだけ直してください。</div>' + msgs.map((m) => '<div style="color:#B45309;font-weight:700">' + esc(m) + '</div>').join('');
+  } else if (read) {
+    msg = '<div style="color:#B45309;font-weight:700">上の欄は読み取れませんでした。入れてください。</div>';
+  }
+  $('headMsg').innerHTML = msg;
+  $('e1').textContent = '';
 }
 
 // ---------- ３ 確認 ----------
@@ -537,7 +627,8 @@ async function boot() {
   segInit('sGender', 'gender'); segInit('sType', 'type'); segInit('sMax', 'maxG');
   $('sOppTeam').oninput = drawOppList;
   try { master = JSON.parse(localStorage.getItem(MASTER_KEY) || 'null') || master; } catch (e) {}
-  fillTournaments(); drawSetup(); step(1);
+  setup.maxG = localStorage.getItem('stsc_imp_maxG') || setup.maxG; setSeg('sMax', setup.maxG);
+  fillTournaments(); drawSetup(); step(2); drawPages();
   try {
     const r = await api('master');
     master = r.data || r;
@@ -548,9 +639,9 @@ async function boot() {
   try { AI = await api('aiStatus') || AI; } catch (e) {}
   drawYen();
 }
-$('to2').onclick = () => { const e = readSetup(); $('e1').textContent = e; if (!e) { step(2); drawPages(); } };
-$('back1').onclick = () => step(1);
-$('back2').onclick = () => { step(2); drawPages(); };
+$('to2').onclick = () => { const e = readSetup(); $('e1').textContent = e; if (!e) toReview(); };
+$('back1').onclick = () => { INFO = null; step(2); drawPages(); };
+$('back2').onclick = () => { step(1); $('headMsg').innerHTML = ''; };
 $('fileIn').onchange = (e) => { const f = [...e.target.files]; e.target.value = ''; addFiles(f); };
 $('readFlash').onclick = () => readAll('flash');
 $('readPro').onclick = () => readAll('pro');
