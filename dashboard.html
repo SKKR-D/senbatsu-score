@@ -81,7 +81,7 @@ function render() {
     .forEach((s) => {
       const id = s.subject.ids[0], d = s.P - s.M;
       const pos = Object.keys(s.people[id] ? s.people[id].pos : {}).join('・');
-      h += '<tr><td><a href="analysis.html?player=' + encodeURIComponent(id) + '&tour=' + encodeURIComponent(tid) + '"><b>' + esc(s.subject.label) + '</b></a>' + (pos ? '<div class="ml">' + esc(pos) + '</div>' : '') + '</td><td class="n">' + s.matches.length + '</td><td class="n">' + s.win + '勝' + s.lose + '敗</td><td class="n">' + s.P + '</td><td class="n">' + s.M + '</td><td class="n">' + (d > 0 ? '+' : '') + d + '</td><td class="n">' + STA.ratio(s.firstIn, s.served) +
+      h += '<tr><td><a href="analysis.html?player=' + encodeURIComponent(id) + '&tour=' + encodeURIComponent(tid) + '"><b>' + esc(s.subject.label) + '</b></a>' + (pos ? '<div class="ml">' + esc(pos) + '</div>' : '') + '<div class="ml no-print"><a href="report.html?player=' + encodeURIComponent(id) + '&tour=' + encodeURIComponent(tid) + '">選手レポート</a></div></td><td class="n">' + s.matches.length + '</td><td class="n">' + s.win + '勝' + s.lose + '敗</td><td class="n">' + s.P + '</td><td class="n">' + s.M + '</td><td class="n">' + (d > 0 ? '+' : '') + d + '</td><td class="n">' + STA.ratio(s.firstIn, s.served) +
         '</td><td class="n">' + s.DF + '</td><td class="n">' + s.SA + '</td><td class="n">' + s.RA + '</td><td class="n">' + s.Rm1 + '</td><td class="n">' + s.Rm2 + '</td></tr>';
     });
   h += '</tbody></table></div></div>';
