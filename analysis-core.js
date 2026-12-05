@@ -139,7 +139,8 @@ const STA = (function () {
   function analyze(db, subject, filter) {
     const st = {
       subject: subject, matches: [], win: 0, lose: 0, abort: 0,
-      games: wt(), finals: wt(), points: wt(), sideServe: wt(), sideRecv: wt(), recvFirst: wt(), recvSecond: wt(),
+      games: wt(), finals: wt(), points: wt(), sideServe: wt(), sideRecv: wt(), serveFirst: wt(), serveSecond: wt(), recvFirst: wt(), recvSecond: wt(),
+      zen: { t: 0, P: 0, M: 0 },
       served: 0, firstIn: 0, wonFirst: wt(), wonSecond: wt(), DF: 0, SA: 0, RA: 0, Rm1: 0, Rm2: 0,
       P: 0, M: 0, bare: 0, bareLost: 0, oppMiss: 0, oppP: 0, mateP: 0, mateM: 0,
       shotP: {}, shotM: {}, fbP: { F: 0, B: 0 }, fbM: { F: 0, B: 0 }, course: {}, miss: {}, fouls: {},
@@ -180,13 +181,22 @@ const STA = (function () {
         pp.pos[m.slots[s].pos || '―'] = (pp.pos[m.slots[s].pos || '―'] || 0) + 1;
       });
 
+      // その試合の、対象の側の前衛（ダブルスで前衛が１人に決まっているときだけ）
+      const zens = m.single ? [] : [side + 'A', side + 'B'].filter(function (s) { return m.slots[s] && m.slots[s].pos === '前衛'; });
+      const zenSlot = zens.length === 1 ? zens[0] : '';
+
       m.points.forEach(function (p) {
         const w = p.winner === side;
+        if (zenSlot) {
+          st.zen.t++;
+          if (p.slot === zenSlot && p.col === 'P') st.zen.P++;
+          if (p.slot === zenSlot && p.col === 'M') st.zen.M++;
+        }
         add(st.points, w); add(bt.points, w);
         if (form && !m.single) add(st.forms[form].points, w);
         if (oform && !m.single) add(st.oppForms[oform].points, w);
         const serverSide = p.server ? p.server[0] : '';
-        if (serverSide === side) add(st.sideServe, w);
+        if (serverSide === side) { add(st.sideServe, w); add(p.first ? st.serveFirst : st.serveSecond, w); }
         else if (serverSide) { add(st.sideRecv, w); add(p.first ? st.recvFirst : st.recvSecond, w); }
 
         // 対象の選手がサーブしたポイント
@@ -257,12 +267,18 @@ const STA = (function () {
     ['ポイント取得率', function (s) { return rate(s.points); }],
     ['サーブ側のとき', function (s) { return rate(s.sideServe); }],
     ['レシーブ側のとき', function (s) { return rate(s.sideRecv); }],
-    ['　相手の1stが入ったとき', function (s) { return rate(s.recvFirst); }],
-    ['　相手が2ndのとき', function (s) { return rate(s.recvSecond); }],
-    ['サーブ', null],
+    ['サーブ・レシーブ別の得点率', null],
+    ['①1stサービス時の得点率（攻め）', function (s) { return rate(s.serveFirst); }],
+    ['②2ndサービス時の得点率（守り）', function (s) { return rate(s.serveSecond); }],
+    ['③1stレシーブ時の得点率（守り）', function (s) { return rate(s.recvFirst); }],
+    ['④2ndレシーブ時の得点率（攻め）', function (s) { return rate(s.recvSecond); }],
+    ['前衛（ペアの前衛の欄の記号）', null],
+    ['前衛率', function (s) { return ratio(s.zen.P + s.zen.M, s.zen.t); }],
+    ['前衛得点率', function (s) { return ratio(s.zen.P, s.zen.P + s.zen.M); }],
+    ['サーブ（対象の選手が打ったもの）', null],
     ['1stサーブが入った割合', function (s) { return ratio(s.firstIn, s.served); }],
-    ['1stが入ったときの取得率', function (s) { return rate(s.wonFirst); }],
-    ['2ndのときの取得率', function (s) { return rate(s.wonSecond); }],
+    ['1stが入ったときの得点率', function (s) { return rate(s.wonFirst); }],
+    ['2ndのときの得点率', function (s) { return rate(s.wonSecond); }],
     ['ダブルフォルト', function (s) { return String(s.DF); }],
     ['サービスエース（SA）', function (s) { return String(s.SA); }],
     ['レシーブ', null],
