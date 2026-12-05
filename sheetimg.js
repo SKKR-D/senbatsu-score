@@ -6,7 +6,7 @@ const SHEETIMG = (function () {
   const PAGE = [1241, 1754];
   const ROW_TOP = 372, ROW_H = (1566 - 372) / 45; // 45行
   const HEAD = [348, 372];                         // 「P(ポイント) M(ミス)」の行
-  const AI_CROP = [40, 336, 1200, 1652];           // 画像AIに送る範囲（名前の欄は含めない）
+  const AI_CROP = [40, 70, 1200, 1652];            // 画像AIに送る範囲（上の欄から表の下まで）
   const SCALE = 2;                                 // 300dpi 相当にそろえる
   // 列の左右（150dpi のときの x）
   const COLS = {
