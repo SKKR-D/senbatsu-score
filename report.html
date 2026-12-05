@@ -90,15 +90,24 @@ function render() {
   h += '</tbody></table></div></div>';
 
   h += '<div class="cols2">';
-  h += '<div class="blk"><b class="t">サーブ</b><table class="tbl"><tbody>' + rows([
+  h += '<div class="blk"><b class="t">サーブ・レシーブ別の得点率</b><table class="tbl"><tbody>' + rows([
+    ['①1stサービス時（攻め）', STA.rate(st.serveFirst)],
+    ['②2ndサービス時（守り）', STA.rate(st.serveSecond)],
+    ['③1stレシーブ時（守り）', STA.rate(st.recvFirst)],
+    ['④2ndレシーブ時（攻め）', STA.rate(st.recvSecond)]]) + '</tbody></table></div>';
+  // 前衛の選手には、前衛率と前衛得点率を出す
+  const me = st.people[pid] || { pos: {} };
+  const isZen = (me.pos['前衛'] || 0) > 0 && (me.pos['前衛'] || 0) >= (me.pos['後衛'] || 0);
+  h += '<div class="blk"><b class="t">サーブ（自分が打ったもの）</b><table class="tbl"><tbody>' + rows([
     ['1stが入った割合', STA.ratio(st.firstIn, st.served)],
-    ['1stが入ったときの取得率', STA.rate(st.wonFirst)],
-    ['2ndのときの取得率', STA.rate(st.wonSecond)],
+    ['1stが入ったときの得点率', STA.rate(st.wonFirst)],
+    ['2ndのときの得点率', STA.rate(st.wonSecond)],
     ['サービスエース（SA）', st.SA], ['ダブルフォルト（DF）', st.DF]]) + '</tbody></table></div>';
   h += '<div class="blk"><b class="t">レシーブ</b><table class="tbl"><tbody>' + rows([
-    ['相手の1stが入ったときの取得率', STA.rate(st.recvFirst)],
-    ['相手が2ndのときの取得率', STA.rate(st.recvSecond)],
     ['レシーブエース（RA）', st.RA], ['レシーブミス（Rm）', st.Rm1], ['セカンドレシーブミス（2Rm）', st.Rm2]]) + '</tbody></table></div>';
+  if (isZen && st.zen.t) h += '<div class="blk"><b class="t">前衛</b><table class="tbl"><tbody>' + rows([
+    ['前衛率', STA.ratio(st.zen.P + st.zen.M, st.zen.t)],
+    ['前衛得点率', STA.ratio(st.zen.P, st.zen.P + st.zen.M)]]) + '</tbody></table></div>';
 
   // 打球
   const shots = STA.SHOTS.filter((s) => st.shotP[s[0]] || st.shotM[s[0]]);
