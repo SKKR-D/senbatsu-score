@@ -35,6 +35,9 @@
   .cellgrid .h { font-size: 11px; color: var(--dim); font-weight: 700; }
   .cellgrid select, .cellgrid input { height: 40px; font-size: 15px; }
   .cimg { width: 100%; height: auto; max-height: 46px; object-fit: contain; object-position: left center; border: 1px solid var(--line); border-radius: 4px; background: #fff; display: block; }
+  .aibtns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .aibtns .btn { height: auto; min-height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; line-height: 1.3; }
+  .aibtns .btn small { font-size: 11px; font-weight: 400; opacity: .85; }
   .own-t { color: var(--own); font-weight: 700; } .opp-t { color: var(--opp); font-weight: 700; }
 </style>
 </head>
@@ -82,7 +85,12 @@
     <div id="pages" class="stack"></div>
     <div class="err" id="e2"></div>
     <div id="aiNote" class="muted"></div>
-    <button class="btn main" id="readBtn" disabled>読み取る</button>
+    <div class="aibtns">
+      <button class="btn main" id="readFlash" data-kind="flash" disabled><b>Flashで読み取る</b><small id="yenFlash"></small></button>
+      <button class="btn dark" id="readPro" data-kind="pro" disabled><b>Proで読み取る</b><small id="yenPro"></small></button>
+    </div>
+    <div class="muted" style="font-size:12px">Flash：安くて速い。Pro：崩れた字に強いが高い。金額は１枚あたりの目安です（使うほど実際の平均に近づきます）。</div>
+    <div class="muted" id="readMsg"></div>
     <button class="btn" id="manualBtn">読み取らずに手で入力する</button>
     <button class="btn" id="back1">試合の情報に戻る</button>
   </div>
@@ -237,7 +245,8 @@ function drawPages() {
   box.querySelectorAll('[data-up]').forEach((b) => { b.onclick = () => { const i = Number(b.dataset.up); [PAGES[i - 1], PAGES[i]] = [PAGES[i], PAGES[i - 1]]; drawPages(); }; });
   box.querySelectorAll('[data-del]').forEach((b) => { b.onclick = () => { PAGES.splice(Number(b.dataset.del), 1); drawPages(); }; });
   const ready = PAGES.length && PAGES.every((p) => p.page);
-  $('readBtn').disabled = !ready || !AI.hasKey;
+  $('readFlash').disabled = $('readPro').disabled = !ready || !AI.hasKey || reading;
+  drawYen();
   $('aiNote').textContent = AI.hasKey ? '' : 'Geminiの設定（APIキー）がまだなので、読み取りは使えません。手で入力することはできます。';
 }
 
@@ -292,15 +301,23 @@ function emptyRow(sheet, line) {
   return { sheet, line, sep: false, count: '', cells };
 }
 
-async function readAll() {
+let reading = false;
+function drawYen() {
+  ['flash', 'pro'].forEach((k) => {
+    const a = AI[k], el = $(k === 'pro' ? 'yenPro' : 'yenFlash');
+    el.textContent = a && a.yen ? '１枚 約' + a.yen + '円' + (PAGES.length > 1 ? '（' + PAGES.length + '枚で約' + a.yen * PAGES.length + '円）' : '') : '';
+  });
+}
+
+async function readAll(kind) {
   $('e2').textContent = '';
-  $('readBtn').disabled = true;
+  reading = true; drawPages();
   const rows = [];
-  SUMMARY = null; USAGE = { input: 0, output: 0, model: '' };
+  SUMMARY = null; USAGE = { input: 0, output: 0, model: '', kind, yen: 0 };
   for (let i = 0; i < PAGES.length; i++) {
-    $('readBtn').textContent = '読み取っています… ' + (i + 1) + '/' + PAGES.length + '枚目（１枚20〜60秒）';
+    $('readMsg').textContent = (kind === 'pro' ? 'Pro' : 'Flash') + 'で読み取っています… ' + (i + 1) + '/' + PAGES.length + '枚目（１枚20〜90秒）';
     try {
-      const r = await api('readSheet', { image: SHEETIMG.aiImage(PAGES[i].page) });
+      const r = await api('readSheet', { image: SHEETIMG.aiImage(PAGES[i].page), kind });
       const byLine = {};
       (r.lines || []).forEach((l) => { if (l.line >= 1 && l.line <= 45) byLine[l.line] = l; });
       for (let k = 1; k <= 45; k++) {
@@ -312,14 +329,16 @@ async function readAll() {
         rows.push(row);
       }
       if (r.summary && Object.values(r.summary).some((v) => v && (typeof v === 'string' ? v : Object.values(v).some(Boolean)))) SUMMARY = r.summary;
-      if (r.usage) { USAGE.input += r.usage.input; USAGE.output += r.usage.output; USAGE.model = r.usage.model; }
+      if (r.usage) { USAGE.input += r.usage.input; USAGE.output += r.usage.output; USAGE.model = r.usage.model; USAGE.yen = r.usage.yen; }
     } catch (e) {
       $('e2').textContent = (i + 1) + '枚目：' + e.message;
-      $('readBtn').textContent = '読み取る'; $('readBtn').disabled = false;
+      reading = false; $('readMsg').textContent = ''; drawPages();
       return;
     }
   }
-  $('readBtn').textContent = '読み取る'; $('readBtn').disabled = false;
+  reading = false; $('readMsg').textContent = '';
+  try { AI = await api('aiStatus') || AI; } catch (e) {}
+  drawPages();
   ROWS = rows;
   toReview();
 }
@@ -385,9 +404,18 @@ function renderReview() {
   h += '<div class="muted">' + BUILT.games.map((g) => '第' + g.n + 'G ' + g.points.filter((p) => p.winner === '自').length + '-' + g.points.filter((p) => p.winner === '相').length).join('　') + '</div>';
   h += '<div>' + (errRows ? '<span class="ng">直す必要がある行 ' + errRows + '</span>　' : '<span class="ok">直す必要がある行はありません</span>　') + (warnRows ? '<span style="color:#B45309;font-weight:700">念のため見てほしい行 ' + warnRows + '</span>' : '') + '</div>';
   BUILT.flags.concat(sumDiffs.map((m) => ({ level: 'warn', msg: m }))).forEach((f) => { h += '<span class="flag ' + f.level + '">' + esc(f.msg) + '</span>'; });
-  if (USAGE.model) h += '<div class="muted" style="font-size:12px">読み取り：' + esc(USAGE.model) + '（入力 ' + USAGE.input + '・出力 ' + USAGE.output + ' トークン）</div>';
+  if (USAGE.model) {
+    h += '<div class="muted" style="font-size:12px">読み取り：' + esc(USAGE.model) + '（入力 ' + USAGE.input + '・出力 ' + USAGE.output + ' トークン）</div>';
+    const other = USAGE.kind === 'pro' ? 'flash' : 'pro';
+    if (AI.hasKey && PAGES.every((p) => p.page)) h += '<button class="btn small" id="reread" style="align-self:flex-start">' + (other === 'pro' ? 'Pro' : 'Flash') + 'で読み直して比べる' + (AI[other] && AI[other].yen ? '（約' + AI[other].yen * PAGES.length + '円）' : '') + '</button>';
+  }
   h += '<div class="muted" style="font-size:12px">行をタップすると、その行を直せます。</div>';
   $('sumCard').innerHTML = h;
+  if ($('reread')) $('reread').onclick = () => {
+    if (!confirm('読み直すと、この画面で直した内容は消えます。読み直しますか？')) return;
+    const kind = USAGE.kind === 'pro' ? 'flash' : 'pro';
+    step(2); drawPages(); readAll(kind);
+  };
 
   const only = $('onlyFlag').checked, showEmpty = $('showEmpty').checked;
   let list = '', lastG = 0;
@@ -518,12 +546,14 @@ async function boot() {
     fillTournaments(); drawSetup();
   } catch (e) { if (e.auth) { location.href = 'index.html'; return; } toast('名簿を読み込めませんでした（前に読み込んだ名簿を使います）'); }
   try { AI = await api('aiStatus') || AI; } catch (e) {}
+  drawYen();
 }
 $('to2').onclick = () => { const e = readSetup(); $('e1').textContent = e; if (!e) { step(2); drawPages(); } };
 $('back1').onclick = () => step(1);
 $('back2').onclick = () => { step(2); drawPages(); };
 $('fileIn').onchange = (e) => { const f = [...e.target.files]; e.target.value = ''; addFiles(f); };
-$('readBtn').onclick = readAll;
+$('readFlash').onclick = () => readAll('flash');
+$('readPro').onclick = () => readAll('pro');
 $('manualBtn').onclick = manual;
 $('onlyFlag').onchange = renderReview;
 $('showEmpty').onchange = renderReview;
