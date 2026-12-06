@@ -324,6 +324,35 @@ function drawYen() {
   });
 }
 
+/**
+ * １枚を読み取る。読み取りに１分以上かかると、スマホが返事を待ちきれずに通信を切ることがある。
+ * サーバーは最後まで読み取って結果を預かっているので、通信が切れたら結果を取りに行く（もう一度読み取らない＝費用もかからない）。
+ */
+async function readOne(image, kind, i) {
+  const jobId = 'J' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  try {
+    return await api('readSheet', { image, kind, jobId });
+  } catch (e) {
+    if (!e.offline) throw e;
+  }
+  const t0 = Date.now();
+  for (;;) {
+    $('readMsg').textContent = AI_NAME[kind] + 'の読み取りを待っています… ' + (i + 1) + '/' + PAGES.length + '枚目（通信が途切れたので、結果を取りに行っています）';
+    await new Promise((ok) => setTimeout(ok, 5000));
+    let res = null;
+    try { res = await api('readResult', { jobId }); } catch (e) { if (!e.offline) throw e; }
+    if (res && res.done) {
+      if (res.error) throw new Error(res.error);
+      return res.result;
+    }
+    const sec = (Date.now() - t0) / 1000;
+    if (res && !res.started && sec > 40) {
+      const err = new Error('通信できませんでした。電波の届く所でもう一度試してください。'); err.offline = true; throw err;
+    }
+    if (sec > 360) throw new Error('読み取りに時間がかかりすぎています。しばらくしてからもう一度試してください。');
+  }
+}
+
 async function readAll(kind) {
   $('e2').textContent = '';
   reading = true; drawPages();
@@ -333,7 +362,7 @@ async function readAll(kind) {
   for (let i = 0; i < PAGES.length; i++) {
     $('readMsg').textContent = AI_NAME[kind] + 'で読み取っています… ' + (i + 1) + '/' + PAGES.length + '枚目（１枚20〜120秒）';
     try {
-      const r = await api('readSheet', { image: SHEETIMG.aiImage(PAGES[i].page, kind), kind });
+      const r = await readOne(SHEETIMG.aiImage(PAGES[i].page, kind), kind, i);
       const byLine = {};
       (r.lines || []).forEach((l) => { if (l.line >= 1 && l.line <= 45) byLine[l.line] = l; });
       for (let k = 1; k <= 45; k++) {
