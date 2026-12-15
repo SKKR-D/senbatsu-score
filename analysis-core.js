@@ -1,12 +1,22 @@
 // 選抜用スコアシステム 分析の部品（画面から切り離して、ほかのシステムからも使えるようにする）
 // 使い方：const db = STA.build(rawData, master);  const res = STA.analyze(db, subject, filter);
 const STA = (function () {
-  const SHOTS = [['sy', 'シュート'], ['Lo', 'ロビング'], ['tw', 'ツイスト'], ['Fo', 'フォロー'], ['v', 'ボレー'], ['Hv', 'ハイボレー'], ['Lv', 'ローボレー'], ['sm', 'スマッシュ']];
+  const SHOTS = [['sy', 'シュート'], ['Lo', 'ロビング'], ['tw', 'ツイスト'], ['AT', 'アタック'], ['Fo', 'フォロー'], ['v', 'ボレー'], ['Hv', 'ハイボレー'], ['Lv', 'ローボレー'], ['sm', 'スマッシュ']];
   const COURSES = [['X', 'クロス'], ['／', '逆クロス'], ['C', 'センター'], ['R', '右ストレート'], ['L', '左ストレート']];
   const MISSES = [['N', 'ネット'], ['Bo', 'バックアウト'], ['Ro', '右サイドアウト'], ['Lo', '左サイドアウト'], ['Ci', 'チップ']];
   const FOULS = [['DF', 'ダブルフォルト'], ['NO', 'ネットオーバー'], ['NT', 'ネットタッチ'], ['Dr', 'ドリブル'], ['DR', 'ダイレクト'], ['IF', 'インターフェア']];
   const FORMS = ['雁行陣', '守備型並行陣', '攻撃型並行陣'];
-  const RALLY = [['s', '短い（1〜4本）', 1, 4], ['m', '中くらい（5〜8本）', 5, 8], ['l', '長い（9本〜）', 9, 999]];
+  const RALLY = [['s', '短い（1〜4本）', 1, 4], ['m', '中くらい（5〜10本）', 5, 10], ['l', '長い（11本〜）', 11, 999]];
+  /** ラリー本数（数字、またはスマホ入力の「1-4」「5-10」「11-」）から区切りを決める */
+  function bandOf(v) {
+    const t = String(v == null ? '' : v).trim();
+    if (!t) return '';
+    const m = t.match(/^(\d+)-(\d*)$/);
+    const n = m ? Number(m[1]) : Number(t);
+    if (!(n > 0)) return '';
+    const r = RALLY.filter(function (x) { return n >= x[2] && n <= x[3]; })[0];
+    return r ? r[0] : '';
+  }
   const SLOTS = ['自A', '自B', '相A', '相B'];
 
   function unpack(p) {
@@ -59,7 +69,7 @@ const STA = (function () {
         const q = {
           game: Number(gno), no: Number(p['ポイント番号']), final: final, target: final ? 7 : 4,
           server: p['サーバー'], first: p['1st'] === '○', slot: p['選手枠'], col: p['欄'],
-          rally: Number(p['ラリー本数']) || 0, fb: p['フォアバック'], shot: p['打球'], course: p['コース'], miss: p['ミスの種類'],
+          rally: Number(p['ラリー本数']) || 0, band: bandOf(p['ラリー本数']), fb: p['フォアバック'], shot: p['打球'], course: p['コース'], miss: p['ミスの種類'],
           special: p['記号のみ'], rm: p['レシーブミス'], winner: p['得点側'], raw: p['記入どおり'], memo: p['メモ'],
           preJ: j, preA: a
         };
@@ -144,7 +154,7 @@ const STA = (function () {
       served: 0, firstIn: 0, wonFirst: wt(), wonSecond: wt(), DF: 0, SA: 0, RA: 0, Rm1: 0, Rm2: 0,
       P: 0, M: 0, bare: 0, bareLost: 0, oppMiss: 0, oppP: 0, mateP: 0, mateM: 0,
       shotP: {}, shotM: {}, fbP: { F: 0, B: 0 }, fbM: { F: 0, B: 0 }, course: {}, miss: {}, fouls: {},
-      rally: { s: wt(), m: wt(), l: wt() }, rallyKnown: 0,
+      rally: { s: wt(), m: wt(), l: wt(), e: wt(), t: wt() }, rallyKnown: 0, missE: 0, miss34: 0,
       deuce: wt(), gpFor: wt(), gpAgainst: wt(),
       people: {}, forms: {}, oppForms: {}, byTour: {}, tourOrder: []
     };
@@ -187,10 +197,11 @@ const STA = (function () {
 
       m.points.forEach(function (p) {
         const w = p.winner === side;
+        // サーブ・レシーブで決まった・終わったポイント（SA・DF・RA・Rm・2Rm）
+        const srv = p.special === 'SA' || p.special === 'DF' || p.special === 'RA' || !!p.rm;
         if (zenSlot) {
           st.zen.t++;
-          // サーブ・レシーブで決まった・終わったポイント（SA・DF・RA・Rm・2Rm）は前衛の記号から除く
-          const srv = p.special === 'SA' || p.special === 'DF' || p.special === 'RA' || !!p.rm;
+          // 前衛の記号からは除く
           if (p.slot === zenSlot && !srv && p.col === 'P') st.zen.P++;
           if (p.slot === zenSlot && !srv && p.col === 'M') st.zen.M++;
         }
@@ -212,9 +223,16 @@ const STA = (function () {
         if (a >= T - 1 && a - b >= 1) add(st.gpFor, w);
         if (b >= T - 1 && b - a >= 1) add(st.gpAgainst, w);
         // ラリー
-        if (p.rally) {
+        // ラリー（1〜4本は、１・２本目＝サーブ・レシーブで決まったものと、３・４本目に分ける）
+        const band = p.band || (srv ? 's' : '');
+        if (band) {
           st.rallyKnown++;
-          RALLY.forEach(function (r) { if (p.rally >= r[2] && p.rally <= r[3]) add(st.rally[r[0]], w); });
+          add(st.rally[band], w);
+          if (band === 's') {
+            const early = srv || (p.rally >= 1 && p.rally <= 2);
+            add(early ? st.rally.e : st.rally.t, w);
+            if (p.col === 'M' && mine.indexOf(p.slot) >= 0) { if (early) st.missE++; else st.miss34++; }
+          }
         }
         // 記号
         if (!p.slot) { if (w) st.bare++; else st.bareLost++; return; }
@@ -299,8 +317,12 @@ const STA = (function () {
     ['ゲームポイントを握られたとき', function (s) { return rate(s.gpAgainst); }],
     ['ラリーの長さ別の取得率（本数を記入したポイントのみ）', null],
     ['短い（1〜4本）', function (s) { return rate(s.rally.s); }],
-    ['中くらい（5〜8本）', function (s) { return rate(s.rally.m); }],
-    ['長い（9本〜）', function (s) { return rate(s.rally.l); }]
+    ['　１・２本目（サーブ・レシーブで決まった）', function (s) { return rate(s.rally.e); }],
+    ['　３・４本目', function (s) { return rate(s.rally.t); }],
+    ['中くらい（5〜10本）', function (s) { return rate(s.rally.m); }],
+    ['長い（11本〜）', function (s) { return rate(s.rally.l); }],
+    ['ミスの数：１・２本目（サーブ・レシーブ）', function (s) { return String(s.missE); }],
+    ['ミスの数：３・４本目', function (s) { return String(s.miss34); }]
   ];
 
   /** 内訳の表：[見出し, [[記号, 名前, 対象ごとの値を返す関数]]] */
