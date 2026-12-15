@@ -49,6 +49,23 @@
   .stepper button:not(.btn) { width: 48px; height: 44px; border-radius: 10px; border: 1px solid var(--line2); background: #fff; font-size: 20px; cursor: pointer; }
   .stepper .val { width: 56px; text-align: center; font-size: 22px; font-weight: 700; }
   .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  /* 記号の入力（１段ずつ） */
+  .wz { gap: 12px; }
+  .wzsym { border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .wzchips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; min-height: 40px; }
+  .wzchips button { height: 36px; min-width: 40px; border: none; border-radius: 8px; color: #fff; font-family: Inter, sans-serif; font-size: 16px; font-weight: 700; padding: 0 10px; cursor: pointer; }
+  .wznext { height: 36px; min-width: 48px; box-sizing: border-box; border: 2px dashed; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; }
+  .wzgrid { display: grid; gap: 8px; }
+  .wzbtn { min-height: 64px; border-radius: 12px; border: 1px solid var(--line2); background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; cursor: pointer; color: var(--ink); padding: 4px; }
+  .wzbtn b { font-family: Inter, sans-serif; font-size: 20px; }
+  .wzbtn span { font-size: 12px; }
+  .wzbtn.small { min-height: 52px; } .wzbtn.small b { font-size: 15px; }
+  .wzbtn.tall { min-height: 88px; } .wzbtn.tall b { font-size: 28px; }
+  .wzbtn.ace { min-height: 64px; flex-direction: row; gap: 12px; border-width: 2px; }
+  .sheetP .wzbtn.ace { border-color: var(--own); color: var(--own); } .sheetM .wzbtn.ace { border-color: var(--opp); color: var(--opp); }
+  .wzbtn.fill { min-height: 76px; border: none; color: #fff; }
+  .sheetP .wzbtn.fill { background: var(--own); } .sheetM .wzbtn.fill { background: var(--opp); }
+  .wzskip { height: 52px; font-weight: 700; }
 </style>
 </head>
 <body>
@@ -150,7 +167,7 @@ const CUR_KEY = 'stsc_current';
 const MASTER_KEY = 'stsc_master';
 const SLOT_LABEL = { jA: '自A', jB: '自B', aA: '相A', aB: '相B' };
 const SIDE_TXT = { jA: 'クロスR', jB: '逆クロスR', aA: 'クロスR', aB: '逆クロスR' };
-const SHOTS = [['sy', 'シュート'], ['Lo', 'ロビング'], ['tw', 'ツイスト'], ['Fo', 'フォロー'], ['v', 'ボレー'], ['Hv', 'ハイボレー'], ['Lv', 'ローボレー'], ['sm', 'スマッシュ']];
+const SHOTS = [['sy', 'シュート'], ['Lo', 'ロビング'], ['tw', 'ツイスト'], ['AT', 'アタック'], ['Fo', 'フォロー'], ['v', 'ボレー'], ['Hv', 'ハイボレー'], ['Lv', 'ローボレー'], ['sm', 'スマッシュ']];
 const COURSES = [['X', 'クロス'], ['／', '逆クロス'], ['C', 'センター'], ['R', '右スト'], ['L', '左スト']];
 const MISSES = [['N', 'ネット'], ['Bo', 'バックアウト'], ['Ro', '右サイド'], ['Lo', '左サイド'], ['Ci', 'チップ']];
 const FOULS = [['DF', 'ダブルフォルト'], ['NO', 'ネットオーバー'], ['NT', 'ネットタッチ'], ['Dr', 'ドリブル'], ['DR', 'ダイレクト'], ['IF', 'インターフェア']];
@@ -211,9 +228,10 @@ function pointLabel(g) {
 }
 
 function rawOf(p) {
-  if (p.special) return p.special;
+  if (p.special && p.special !== 'RA') return p.special;
   const parts = [];
-  if (p.rm) parts.push(p.rm === '2nd' ? '2Rm' : 'Rm');
+  if (p.special === 'RA') parts.push('RA');
+  else if (p.rm) parts.push(p.rm === '2nd' ? '2Rm' : 'Rm');
   else if (p.rally) parts.push(String(p.rally));
   if (p.fb) parts.push(p.fb);
   if (p.shot) parts.push(p.shot);
@@ -343,119 +361,150 @@ function undo() {
 }
 
 // ---------- 記号の入力シート ----------
-/** edit：{g, i} を渡すと、記録済みのポイントを直す（得点側は変えない） */
+// ①→②→③→④を１段ずつ選ぶ。④を選んだところで確定する（SA と反則は①で確定）。
+// edit：{g, i} を渡すと、記録済みのポイントを直す（得点側は変えない）
+const BANDS = [['1-4', '1〜4', '本'], ['5-10', '5〜10', '本'], ['11-', '11〜', '本以上']];
+const bandTxt = (v) => { const b = BANDS.filter((x) => x[0] === String(v))[0]; return b ? b[1] : String(v); };
+const RECV_SHOTS = ['sy', 'Lo', 'tw', 'AT'];
 function openSheet(slot, col, edit) {
   const ep = edit ? S.games[edit.g].points[edit.i] : null;
   // 直すときは記録済みのサーバーを使う（レシーバーはレシーブ側の２人どちらでもよい）
   const info = edit ? { server: ep.server, receiver: null } : nowInfo();
   const isRecv = (sl) => edit ? !!sl && !!ep.server && sideOf(sl) !== sideOf(ep.server) : sl === info.receiver;
-  const d = { slot, col, rally: '', fb: '', shot: '', course: '', miss: '', special: '', rm: '', memo: '', first: true };
-  if (ep) ['rally', 'fb', 'shot', 'course', 'miss', 'special', 'rm', 'memo'].forEach((k) => { d[k] = ep[k] || ''; });
-  if (ep) { d.first = !!ep.first; if (d.rm) d.rally = ''; }
-  if (!ep && col === 'M' && isRecv(slot) && fault === 1) d.rm = '2nd';
-  let memoOpen = col === 'P' || !!d.memo;
+  const d = { rally: '', fb: '', shot: '', course: '', miss: '', special: '', rm: '', memo: '', first: true };
+  if (ep) { ['rally', 'fb', 'shot', 'course', 'miss', 'special', 'rm', 'memo'].forEach((k) => { d[k] = ep[k] || ''; }); d.first = !!ep.first; }
+  let step = ep ? 0 : 1;   // 0：直すときの最初の画面
+  let saved = null;         // 選び直す前の記号（戻ったときに元に戻す）
   const nameOf = (sl) => SLOT_LABEL[sl] + '　' + (S.slots[sl].no ? 'No.' + S.slots[sl].no + '　' : '') + S.slots[sl].name;
-  // 直すときに選べる欄（得点側が変わらないものだけ）
   const choices = ep ? [].concat(slotsOf(ep.winner).map((sl) => [sl, 'P']), slotsOf(other(ep.winner)).map((sl) => [sl, 'M'])) : [];
+  const secondNow = () => ep ? !d.first : fault === 1;
+  const clearSym = () => { ['rally', 'fb', 'shot', 'course', 'miss', 'special', 'rm'].forEach((k) => { d[k] = ''; }); };
 
-  const chip = (key, val, txt, cols) => '<button data-k="' + key + '" data-v="' + esc(val) + '" class="' + (d[key] === val ? 'on' : '') + '"><b>' + esc(val) + '</b><br>' + esc(txt) + '</button>';
+  // 記入される記号を、段ごとのかたまりにする（押すとその段に戻る）
+  const pieces = () => {
+    const a = [];
+    if (d.special && d.special !== 'RA') return [[1, d.special]];
+    if (d.special === 'RA') a.push([1, 'RA']);
+    else if (d.rm) a.push([1, d.rm === '2nd' ? '2Rm' : 'Rm']);
+    else if (d.rally) a.push([1, bandTxt(d.rally)]);
+    else if (step > 1) a.push([1, '省略']);
+    if (d.fb) a.push([2, d.fb]); else if (step > 2) a.push([2, '省略']);
+    if (d.shot) a.push([3, d.shot]); else if (step > 3) a.push([3, '省略']);
+    const tail = col === 'P' ? d.course : d.miss;
+    if (tail) a.push([4, '(' + tail + ')']);
+    return a;
+  };
+  const opt = (attrs, big, small, cls) => '<button class="wzbtn' + (cls ? ' ' + cls : '') + '" ' + attrs + '><b>' + esc(big) + '</b>' + (small ? '<span>' + esc(small) + '</span>' : '') + '</button>';
+
   const draw = () => {
     const isP = col === 'P';
-    const dis = (cond) => cond ? '' : ' disabled';
-    let h = '<div class="sheet ' + (!slot ? '' : isP ? 'sheetP' : 'sheetM') + '">';
-    h += '<div class="row" style="justify-content:space-between"><div><div style="font-size:12px;font-weight:700;color:' + (!slot ? 'var(--dim)' : isP ? 'var(--own)' : 'var(--opp)') + '">' + (ep ? '第' + S.games[edit.g].n + 'ゲーム ' + (edit.i + 1) + '本目を直す　' : '') + (!slot ? '記号なし' : isP ? 'ポイント（P欄）' : 'ミス（M欄）') + '</div><div style="font-size:16px;font-weight:700">' + (slot ? esc(nameOf(slot)) : esc(ep.winner) + 'の得点') + '</div></div><button class="icon-btn" id="shClose" aria-label="閉じる">×</button></div>';
-    if (ep) {
+    const color = isP ? 'var(--own)' : 'var(--opp)';
+    let h = '<div class="sheet wz ' + (!slot ? '' : isP ? 'sheetP' : 'sheetM') + '">';
+    h += '<div class="row" style="justify-content:space-between"><div><div style="font-size:12px;font-weight:700;color:' + (!slot ? 'var(--dim)' : color) + '">' + (ep ? '第' + S.games[edit.g].n + 'ゲーム ' + (edit.i + 1) + '本目を直す　' : '') + (!slot ? '記号なし' : isP ? 'ポイント（P欄）' : 'ミス（M欄）') + '</div><div style="font-size:16px;font-weight:700">' + (slot ? esc(nameOf(slot)) : esc(ep.winner) + 'の得点') + '</div></div><button class="icon-btn" id="shClose" aria-label="閉じる">×</button></div>';
+
+    if (step === 0) {
+      // 直す：記号を書く欄・1st・メモと、今の記号
       h += '<div><span class="label">記号を書く欄（' + esc(ep.winner) + 'の得点のまま）</span><div class="chips" style="grid-template-columns:repeat(' + (choices.length + 1) + ',minmax(0,1fr))">' +
         choices.map((c) => '<button data-sw="' + c[0] + '|' + c[1] + '" class="' + (slot === c[0] && col === c[1] ? 'on' : '') + '"><b>' + SLOT_LABEL[c[0]] + '</b><br>' + c[1] + '</button>').join('') +
         '<button data-sw="|" class="' + (!slot ? 'on' : '') + '">記号<br>なし</button></div></div>';
       if (d.special !== 'DF') h += '<div><span class="label">1stサーブ</span><div class="chips" style="grid-template-columns:repeat(2,minmax(0,1fr))"><button data-first="1" class="' + (d.first ? 'on' : '') + '">○　入った</button><button data-first="0" class="' + (!d.first ? 'on' : '') + '">×　2nd</button></div></div>';
-    }
-    if (!slot) {
+      if (slot) {
+        const keep = step; step = 5; const ps0 = pieces(); step = keep;
+        h += '<div class="wzsym" style="background:' + (isP ? 'var(--own-bg);border:1px solid var(--own-line)' : 'var(--opp-bg);border:1px solid var(--opp-line)') + '"><span style="font-size:12px">今の記号（押すと、その段から直せます）</span><div class="wzchips">' +
+          (ps0.length ? ps0.map((x) => '<button data-back="' + x[0] + '" style="background:' + color + '">' + esc(x[1]) + '</button>').join('') : '<span class="muted">（記号なし）</span>') + '</div></div>';
+      }
       h += '<div><label class="label" for="shMemo">メモ（任意）</label><input class="field" id="shMemo" value="' + esc(d.memo) + '"></div>';
-      h += '<button class="btn main" id="shOk">確定</button></div>';
+      h += '<div class="two">' + (slot ? '<button class="btn" id="shRedo">記号を選び直す</button>' : '<span></span>') + '<button class="btn main" id="shSave">保存</button></div></div>';
       $('sheetHost').innerHTML = '<div class="overlay" id="ov">' + h + '</div>';
+      const host = $('sheetHost');
+      $('shClose').onclick = () => { host.innerHTML = ''; };
       $('shMemo').oninput = (e) => { d.memo = e.target.value; };
-      bindCommon();
-      $('shOk').onclick = () => finish(true);
+      host.querySelectorAll('[data-sw]').forEach((b) => {
+        b.onclick = () => {
+          const v = b.dataset.sw.split('|');
+          if (v[0] !== slot || v[1] !== col) {
+            slot = v[0]; col = v[1]; clearSym();
+            if (slot) { step = 1; draw(); return; }   // 欄を変えたら記号を選び直す
+          }
+          draw();
+        };
+      });
+      host.querySelectorAll('[data-first]').forEach((b) => { b.onclick = () => { d.first = b.dataset.first === '1'; draw(); }; });
+      if ($('shRedo')) $('shRedo').onclick = () => { saved = Object.assign({}, d); clearSym(); step = 1; draw(); };
+      host.querySelectorAll('[data-back]').forEach((b) => { b.onclick = () => { saved = Object.assign({}, d); step = Number(b.dataset.back); draw(); }; });
+      $('shSave').onclick = () => finish();
       return;
     }
-    const raw = rawOf(d);
-    h += '<div class="preview" style="background:' + (isP ? 'var(--own-bg);border:1px solid var(--own-line)' : 'var(--opp-bg);border:1px solid var(--opp-line)') + '"><span style="font-size:12px">記入される記号</span><b class="num">' + (raw ? esc(raw) : '（記号なし）') + '</b></div>';
-    const locked = !!d.special;
-    if (isP) {
-      h += '<div><span class="label">① ラリー本数</span><div class="stepper"><button data-r="-1" aria-label="１本減らす"' + dis(!locked) + '>−</button><span class="val num">' + (d.rally || '―') + '</span><button data-r="1" aria-label="１本増やす"' + dis(!locked) + '>＋</button><button class="btn small" data-r="0" style="margin-left:auto"' + dis(!locked) + '>省略</button></div></div>';
-      h += '<div><span class="label">エース（サーバー・レシーバーのときだけ）</span><div class="chips" style="grid-template-columns:repeat(2,minmax(0,1fr))">' +
-        '<button data-k="special" data-v="SA" class="' + (d.special === 'SA' ? 'on' : '') + '"' + dis(slot === info.server) + '><b>SA</b>　サービスエース</button>' +
-        '<button data-k="special" data-v="RA" class="' + (d.special === 'RA' ? 'on' : '') + '"' + dis(isRecv(slot)) + '><b>RA</b>　レシーブエース</button></div></div>';
+
+    // 記入される記号（段ごとに増える）
+    const ps = pieces();
+    h += '<div class="wzsym" style="background:' + (isP ? 'var(--own-bg);border:1px solid var(--own-line)' : 'var(--opp-bg);border:1px solid var(--opp-line)') + '"><span style="font-size:12px">記入される記号</span><div class="wzchips">' +
+      ps.map((x) => '<button data-back="' + x[0] + '" style="background:' + color + '" aria-label="' + x[0] + 'の段から選び直す">' + esc(x[1]) + '</button>').join('') +
+      '<span class="wznext" style="border-color:' + color + ';color:' + color + '">' + '①②③④'[step - 1] + '</span></div>' +
+      (ps.length ? '<span style="font-size:11px">選んだ記号を押すと、そこから選び直せます</span>' : '') + '</div>';
+
+    const ra = d.special === 'RA', rm = !!d.rm;
+    const title = ['① ラリー本数', '② フォア・バック', '③ 打球', isP ? '④ コース' : '④ ミスの種類'][step - 1];
+    h += '<div class="row" style="justify-content:space-between;align-items:baseline"><b style="font-size:20px">' + title + '</b><span class="muted">' + '１２３４'[step - 1] + ' / ４</span></div>';
+
+    if (step === 1) {
+      if (isP && slot === info.server) h += opt('data-s1="SA"', 'SA', 'サービスエース', 'ace');
+      if (isP && isRecv(slot)) h += opt('data-s1="RA"', 'RA', 'レシーブエース', 'ace');
+      if (!isP && isRecv(slot)) h += opt('data-s1="Rm"', 'Rm', 'レシーブミス', 'ace') + '<span class="muted" style="font-size:11px;margin-top:-6px">' + (secondNow() ? '今は２ndサーブなので、2Rm として記録します。' : '１stサーブなので Rm として記録します。') + '</span>';
+      h += '<div class="wzgrid" style="grid-template-columns:repeat(3,minmax(0,1fr))">' + BANDS.map((b) => opt('data-s1="' + b[0] + '"', b[1], b[2], 'fill')).join('') + '</div>';
+      h += '<button class="btn wzskip" data-s1="">省略（本数を書かない）</button>';
+      if (!isP) {
+        const fouls = FOULS.filter((f) => f[0] !== 'DF' || slot === info.server);
+        h += '<div><span class="label">反則など（押すとその場で確定）</span><div class="wzgrid" style="grid-template-columns:repeat(' + fouls.length + ',minmax(0,1fr))">' + fouls.map((f) => opt('data-foul="' + f[0] + '" aria-label="' + f[1] + '"', f[0], '', 'small')).join('') + '</div></div>';
+      }
+    } else if (step === 2) {
+      h += '<div class="wzgrid" style="grid-template-columns:repeat(2,minmax(0,1fr))">' + opt('data-fb="F"', 'F', 'フォア', 'tall') + opt('data-fb="B"', 'B', 'バック', 'tall') + '</div>';
+      h += '<button class="btn wzskip" data-fb="">省略</button>';
+    } else if (step === 3) {
+      const list = (ra || rm) ? SHOTS.filter((s) => RECV_SHOTS.indexOf(s[0]) >= 0) : SHOTS;
+      h += '<div class="wzgrid" style="grid-template-columns:repeat(3,minmax(0,1fr))">' + list.map((s) => opt('data-shot="' + s[0] + '"', s[0], s[1])).join('') + '</div>';
+      h += '<button class="btn wzskip" data-shot="">省略（打球を書かない）</button>';
     } else {
-      h += '<div><span class="label">レシーブミス（レシーバーのときだけ）</span><div class="chips" style="grid-template-columns:repeat(3,minmax(0,1fr))">' +
-        '<button data-k="rm" data-v="" class="' + (!d.rm ? 'on' : '') + '"' + dis(isRecv(slot) && !locked) + '>ちがう</button>' +
-        '<button data-k="rm" data-v="1st" class="' + (d.rm === '1st' ? 'on' : '') + '"' + dis(isRecv(slot) && !locked) + '><b>Rm</b><br>レシーブミス</button>' +
-        '<button data-k="rm" data-v="2nd" class="' + (d.rm === '2nd' ? 'on' : '') + '"' + dis(isRecv(slot) && !locked) + '><b>2Rm</b><br>セカンド</button></div></div>';
-      if (!d.rm) h += '<div><span class="label">① ラリー本数</span><div class="stepper"><button data-r="-1" aria-label="１本減らす"' + dis(!locked) + '>−</button><span class="val num">' + (d.rally || '―') + '</span><button data-r="1" aria-label="１本増やす"' + dis(!locked) + '>＋</button><button class="btn small" data-r="0" style="margin-left:auto"' + dis(!locked) + '>省略</button></div></div>';
+      const list = isP ? COURSES : MISSES;
+      h += '<div class="wzgrid" style="grid-template-columns:repeat(' + (isP ? 3 : 2) + ',minmax(0,1fr))">' + list.map((s) => opt('data-tail="' + s[0] + '"', s[0], s[1])).join('') + opt('data-tail=""', '省略', '') + '</div>';
+      h += '<span class="muted" style="font-size:12px">選ぶと確定します</span>';
     }
-    h += '<div><span class="label">② フォア・バック</span><div class="chips" style="grid-template-columns:repeat(2,minmax(0,1fr))">' +
-      '<button data-k="fb" data-v="F" class="' + (d.fb === 'F' ? 'on' : '') + '"' + dis(!locked) + '><b>F</b>　フォア</button><button data-k="fb" data-v="B" class="' + (d.fb === 'B' ? 'on' : '') + '"' + dis(!locked) + '><b>B</b>　バック</button></div></div>';
-    h += '<div><span class="label">③ 打球</span><div class="chips" style="grid-template-columns:repeat(4,minmax(0,1fr))">' + SHOTS.map((s) => chip('shot', s[0], s[1])).join('') + '</div></div>';
-    if (isP) h += '<div><span class="label">④ コース</span><div class="chips" style="grid-template-columns:repeat(5,minmax(0,1fr))">' + COURSES.map((s) => chip('course', s[0], s[1])).join('') + '</div></div>';
-    else {
-      h += '<div><span class="label">④ ミスの種類</span><div class="chips" style="grid-template-columns:repeat(5,minmax(0,1fr))">' + MISSES.map((s) => chip('miss', s[0], s[1])).join('') + '</div></div>';
-      h += '<div><span class="label">反則など（記号だけ）</span><div class="chips" style="grid-template-columns:repeat(6,minmax(0,1fr))">' +
-        FOULS.map((f) => '<button data-k="special" data-v="' + f[0] + '" aria-label="' + f[1] + '" class="' + (d.special === f[0] ? 'on' : '') + '"' + dis(f[0] !== 'DF' || slot === info.server) + '><b>' + f[0] + '</b></button>').join('') + '</div></div>';
-    }
-    if (memoOpen) h += '<div><label class="label" for="shMemo">メモ（任意）</label><input class="field" id="shMemo" value="' + esc(d.memo) + '"></div>';
-    else h += '<button class="btn small" id="shMemoOpen" style="align-self:flex-start">＋ メモを付ける</button>';
-    h += '<div class="two"><button class="btn" id="shBare">記号なしで確定</button><button class="btn main" id="shOk" style="' + (isP ? '' : 'background:var(--opp);border-color:var(--opp)') + '">確定</button></div></div>';
+    h += '<button class="btn" id="shBack" style="margin-top:4px"' + (step > 1 || ep ? '' : ' disabled') + '>１つ戻る</button></div>';
     $('sheetHost').innerHTML = '<div class="overlay" id="ov">' + h + '</div>';
     const host = $('sheetHost');
-    if ($('shMemo')) $('shMemo').oninput = (e) => { d.memo = e.target.value; };
-    bindCommon();
-    host.querySelectorAll('[data-k]').forEach((b) => {
+    $('shClose').onclick = () => { host.innerHTML = ''; };
+    $('shBack').onclick = () => {
+      if (step > 1) step--;
+      else if (ep) { if (saved) { Object.assign(d, saved); saved = null; } step = 0; }
+      draw();
+    };
+    host.querySelectorAll('[data-back]').forEach((b) => { b.onclick = () => { step = Number(b.dataset.back); draw(); }; });
+    host.querySelectorAll('[data-s1]').forEach((b) => {
       b.onclick = () => {
-        const k = b.dataset.k, v = b.dataset.v;
-        if (k === 'special') {
-          d.special = d.special === v ? '' : v;
-          if (d.special) { d.rally = ''; d.fb = ''; d.shot = ''; d.course = ''; d.miss = ''; d.rm = ''; }
-        } else if (k === 'rm') {
-          d.rm = v; if (v) d.rally = '';
-        } else {
-          d[k] = d[k] === v ? '' : v;
-          if (d[k]) d.special = '';
-        }
-        draw();
+        const v = b.dataset.s1;
+        d.special = ''; d.rm = '';
+        if (v === 'SA') { clearSym(); d.special = 'SA'; finish(); return; }
+        if (v === 'RA') { d.special = 'RA'; d.rally = 2; }
+        else if (v === 'Rm') { d.rm = secondNow() ? '2nd' : '1st'; d.rally = 2; }
+        else d.rally = v;
+        if ((d.special === 'RA' || d.rm) && d.shot && RECV_SHOTS.indexOf(d.shot) < 0) d.shot = '';
+        step = 2; draw();
       };
     });
-    host.querySelectorAll('[data-r]').forEach((b) => {
-      b.onclick = () => {
-        const r = Number(b.dataset.r);
-        if (r === 0) d.rally = '';
-        else d.rally = Math.max(1, (Number(d.rally) || (r > 0 ? 0 : 2)) + r);
-        draw();
-      };
+    host.querySelectorAll('[data-foul]').forEach((b) => { b.onclick = () => { clearSym(); d.special = b.dataset.foul; finish(); }; });
+    host.querySelectorAll('[data-fb]').forEach((b) => { b.onclick = () => { d.fb = b.dataset.fb; step = 3; draw(); }; });
+    host.querySelectorAll('[data-shot]').forEach((b) => { b.onclick = () => { d.shot = b.dataset.shot; step = 4; draw(); }; });
+    host.querySelectorAll('[data-tail]').forEach((b) => {
+      b.onclick = () => { if (col === 'P') { d.course = b.dataset.tail; d.miss = ''; } else { d.miss = b.dataset.tail; d.course = ''; } finish(); };
     });
-    if ($('shMemoOpen')) $('shMemoOpen').onclick = () => { memoOpen = true; draw(); };
-    $('shBare').onclick = () => finish(true);
-    $('shOk').onclick = () => finish(false);
   };
-  const bindCommon = () => {
-    const host = $('sheetHost');
-    $('shClose').onclick = () => { $('sheetHost').innerHTML = ''; };
-    host.querySelectorAll('[data-sw]').forEach((b) => {
-      b.onclick = () => {
-        const v = b.dataset.sw.split('|');
-        if (v[0] !== slot || v[1] !== col) {
-          slot = v[0]; col = v[1];
-          ['rally', 'fb', 'shot', 'course', 'miss', 'special', 'rm'].forEach((k) => { d[k] = ''; });
-        }
-        draw();
-      };
-    });
-    host.querySelectorAll('[data-first]').forEach((b) => { b.onclick = () => { d.first = b.dataset.first === '1'; draw(); }; });
-  };
-  const finish = (bare) => {
+
+  const finish = () => {
     const winner = ep ? ep.winner : (col === 'P' ? sideOf(slot) : other(sideOf(slot)));
-    const p = bare || !slot ? { slot, col, winner, memo: d.memo, rally: '', fb: '', shot: '', course: '', miss: '', special: '', rm: '' } :
-      { slot, col, winner, rally: d.rm ? 2 : d.rally, fb: d.fb, shot: d.shot, course: col === 'P' ? d.course : '', miss: col === 'M' ? d.miss : '', special: d.special, rm: d.rm, memo: d.memo };
+    if (d.rm) d.rm = secondNow() ? '2nd' : '1st';
+    const p = !slot ? { slot, col, winner, memo: d.memo, rally: '', fb: '', shot: '', course: '', miss: '', special: '', rm: '' } :
+      { slot, col, winner, rally: d.rally, fb: d.fb, shot: d.shot, course: col === 'P' ? d.course : '', miss: col === 'M' ? d.miss : '', special: d.special, rm: d.rm, memo: d.memo };
+    if (p.special && p.special !== 'RA') { p.rally = ''; p.fb = ''; p.shot = ''; p.course = ''; p.miss = ''; }
     $('sheetHost').innerHTML = '';
     if (!ep) { record(p); return; }
     Object.assign(ep, p);
