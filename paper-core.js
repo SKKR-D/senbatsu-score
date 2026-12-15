@@ -3,7 +3,7 @@
 const PAPER = (function () {
   const SLOTS = ['jA', 'jB', 'aA', 'aB'];
   const LABEL = { jA: '自A', jB: '自B', aA: '相A', aB: '相B' };
-  const SHOT = ['sy', 'Lo', 'tw', 'Fo', 'v', 'sm', 'Hv', 'Lv'];
+  const SHOT = ['sy', 'Lo', 'tw', 'AT', 'Fo', 'v', 'sm', 'Hv', 'Lv'];
   const COURSE = ['X', '／', 'C', 'R', 'L'];
   const MISS = ['N', 'Bo', 'Ro', 'Lo', 'Ci'];
   const P_ONLY = ['SA', 'RA'];
@@ -39,9 +39,9 @@ const PAPER = (function () {
     // 記号の前に書いたメモ（例：「オーバーアウト FRm(Bo)」）
     let pre = '';
     if ((m = t.match(/^([^\x21-\x7E]+)([\x21-\x7E].*)$/))) { pre = m[1]; t = m[2]; }
-    // 昔の書き方を今の記号に読み替える（FRm→Rm、2FRm→2Rm、FRA→RA、st→sy）
+    // 昔の書き方を今の記号に読み替える（FRm→Rm F、2FRm→2Rm F、FRA→RA F、st→sy）
     const t0 = t;
-    t = t.replace(/^(\d{0,2})[FB](2?Rm|RA)/i, '$1$2').replace(/^(\d{0,2}[FB]?)st(?![a-z])/i, '$1sy');
+    t = t.replace(/^(\d{0,2})([FB])(2?Rm|RA)/i, '$1$3$2').replace(/^((?:\d{0,2}|2?Rm|RA)[FB]?)st(?![a-z])/i, '$1sy');
     if (t !== t0) notes.push('昔の書き方を読み替えました（' + t0 + ' → ' + t + '）');
     const finish = function () {
       if (pre) out.memo = pre + (out.memo ? ' ' + out.memo : '');
@@ -51,19 +51,42 @@ const PAPER = (function () {
     if ((m = t.match(/^(SA|RA|DF|NO|NT|Dr|DR|IF)(.*)$/))) {
       out.special = m[1];
       out.memo = m[2];
+      // RA には、フォア・バック、打球、コースを続けて書ける（例：RA F AT (X)）
+      if (m[1] === 'RA') {
+        out.rally = 2;
+        const r = m[2].match(/^([FB](?!o))?(sy|Lo|tw|AT|Fo|v|sm|Hv|Lv)?(?:\(([^)]*)\)|(X|／|C|R|L)(?![a-z]))?(.*)$/i);
+        if (r) {
+          out.fb = (r[1] || '').toUpperCase();
+          out.shot = canon(SHOT, r[2]);
+          const inner = r[3] != null ? r[3] : (r[4] || '');
+          if (inner) {
+            const v = canon(COURSE, inner);
+            if (v) out.course = v;
+            else if (/^st$/i.test(inner)) notes.push('コース「' + inner + '」（ストレート）は左右が分からないので外しました');
+            else if (!out.shot && canon(SHOT, inner)) { out.shot = canon(SHOT, inner); notes.push('かっこの中の「' + inner + '」を打球として読みました'); }
+            else out.warn = '「' + inner + '」はコースの記号ではありません';
+          }
+          out.memo = r[5] || '';
+        }
+      }
       if (col === 'P' && M_ONLY.indexOf(m[1]) >= 0) out.warn = m[1] + ' はミス（M欄）の記号です';
       if (col === 'M' && P_ONLY.indexOf(m[1]) >= 0) out.warn = m[1] + ' はポイント（P欄）の記号です';
       return finish();
     }
-    if ((m = t.match(/^(2Rm|Rm)(?:\((N|Bo|Ro|Lo|Ci)\)|(N|Bo|Ro|Lo|Ci))?(.*)$/i))) {
+    // レシーブミス：Rm（2Rm）のあとに、フォア・バック、打球、ミスの種類を書ける（例：2Rm B tw (N)、Rm(Bo)）
+    if ((m = t.match(/^(2Rm|Rm)([FB](?!o))?(sy|Lo|tw|AT|Fo|v|sm|Hv|Lv)?(?:\((N|Bo|Ro|Lo|Ci)\)|(N|Bo|Ro|Lo|Ci)(?![a-z]))?(.*)$/i))) {
       out.rm = /^2/.test(m[1]) ? '2nd' : '1st';
-      out.miss = canon(MISS, m[2] || m[3] || '');
+      out.fb = (m[2] || '').toUpperCase();
+      out.shot = canon(SHOT, m[3]);
+      out.miss = canon(MISS, m[4] || m[5] || '');
+      // 「RmLo」は左サイドアウトとして読む（打球のロビングではない）
+      if (out.shot === 'Lo' && !out.miss && !m[6]) { out.shot = ''; out.miss = 'Lo'; }
       out.rally = 2;
-      out.memo = m[4];
+      out.memo = m[6];
       if (col === 'P') out.warn = 'レシーブミスはM欄の記号です';
       return finish();
     }
-    m = t.match(/^(\d{1,2})?([FB](?!o))?(sy|Lo|tw|Fo|v|sm|Hv|Lv)?(?:\(([^)]*)\)|(Bo|Ro|Lo|Ci|X|／|C|R|L|N)(?![a-z]))?(.*)$/i);
+    m = t.match(/^(\d{1,2})?([FB](?!o))?(sy|Lo|tw|AT|Fo|v|sm|Hv|Lv)?(?:\(([^)]*)\)|(Bo|Ro|Lo|Ci|X|／|C|R|L|N)(?![a-z]))?(.*)$/i);
     if (m) {
       out.rally = m[1] ? Number(m[1]) : 0;
       out.fb = (m[2] || '').toUpperCase();
