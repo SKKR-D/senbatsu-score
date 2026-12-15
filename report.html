@@ -127,7 +127,13 @@ function render() {
     ['デュースでの取得率', STA.rate(st.deuce)],
     ['ゲームポイントを握ったとき', STA.rate(st.gpFor)],
     ['ゲームポイントを握られたとき', STA.rate(st.gpAgainst)]]) + '</tbody></table></div>';
-  h += '<div class="blk"><b class="t">ラリーの長さ別の取得率</b><table class="tbl"><tbody>' + rows(STA.RALLY.map((r) => [r[1], STA.rate(st.rally[r[0]])])) + '</tbody></table>' +
+  h += '<div class="blk"><b class="t">ラリーの長さ別の取得率</b><table class="tbl"><tbody>' + rows([
+    [STA.RALLY[0][1], STA.rate(st.rally.s)],
+    ['　１・２本目（サーブ・レシーブ）', STA.rate(st.rally.e)],
+    ['　３・４本目', STA.rate(st.rally.t)],
+    [STA.RALLY[1][1], STA.rate(st.rally.m)],
+    [STA.RALLY[2][1], STA.rate(st.rally.l)],
+    ['自分のミス：１・２本目／３・４本目', st.missE + '／' + st.miss34]]) + '</tbody></table>' +
     '<div class="note">ラリーの本数を書いたポイントだけで数えています</div></div>';
   h += '</div>';
 
