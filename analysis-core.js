@@ -54,7 +54,9 @@ const STA = (function () {
         const p = players[pid] || {};
         m.slots[s] = { id: pid, pos: r[s + '_ポジション'] || '', name: p['氏名'] || r[s + '_氏名'] || '', team: p['所属'] || r[s + '_所属'] || '', no: p['番号'] || '' };
       });
-      m.oppTeam = m.slots['相A'] ? m.slots['相A'].team : '';
+      // チーム内の試合：相手側も自チームの名簿の選手
+      m.internal = !!(m.slots['相A'] && players[m.slots['相A'].id] && players[m.slots['相A'].id]['区分'] === '選抜');
+      m.oppTeam = m.internal ? 'チーム内' : (m.slots['相A'] ? m.slots['相A'].team : '');
       m.games = (games[id] || []).slice().sort(function (a, b) { return Number(a['ゲーム番号']) - Number(b['ゲーム番号']); });
       const finals = {};
       m.games.forEach(function (g) { finals[g['ゲーム番号']] = !!g['ファイナル']; });
@@ -99,13 +101,17 @@ const STA = (function () {
       return null;
     }
     if (subject.kind === 'group') {
-      let best = null;
+      let best = null, sides = 0;
       ['自', '相'].forEach(function (side) {
         const ss = sideSlots(side).filter(function (s) { return ids.indexOf(m.slots[s].id) >= 0; });
+        if (ss.length) sides++;
         if (ss.length && (!best || ss.length > best.slots.length)) best = { side: side, slots: ss };
       });
-      return best;
+      // チーム内の試合で、グループの選手が両側にいるときは数えない
+      return m.internal && sides > 1 ? null : best;
     }
+    // チーム全体・対戦相手の集計には、チーム内の試合を入れない
+    if (m.internal) return null;
     if (subject.kind === 'own') return { side: '自', slots: sideSlots('自') };
     if (subject.kind === 'oppAll') return { side: '相', slots: sideSlots('相') };
     if (subject.kind === 'oppTeam') return m.oppTeam === subject.name ? { side: '相', slots: sideSlots('相') } : null;
@@ -125,9 +131,11 @@ const STA = (function () {
     if (f.type === 'D' && m.single) return false;
     if (f.type === 'S' && !m.single) return false;
     if (f.gender && m.gender !== f.gender) return false;
+    if (f.scope === 'ext' && m.internal) return false;
+    if (f.scope === 'int' && !m.internal) return false;
     const oppSide = other(ent.side);
     if (f.oppTeam) {
-      const t = m.slots[oppSide + 'A'] ? m.slots[oppSide + 'A'].team : '';
+      const t = m.internal ? 'チーム内' : (m.slots[oppSide + 'A'] ? m.slots[oppSide + 'A'].team : '');
       if (t !== f.oppTeam) return false;
     }
     if (f.oppPlayer) {
