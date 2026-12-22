@@ -52,7 +52,7 @@ async function loadList() {
     if (!list.length) { $('list').innerHTML = '<div class="muted">まだ試合がありません</div>'; return; }
     $('list').innerHTML = list.map((m) =>
       '<button class="match" data-id="' + esc(m['試合ID']) + '"><div style="min-width:0"><div class="sub">' + esc([m['日付'], m['大会名'], m['回戦'], m['性別'] + m['種目']].filter(Boolean).join('　')) + '</div>' +
-      '<b>' + esc(names(m, '自')) + '</b><div class="sub">対 ' + esc(names(m, '相')) + '（' + esc(m['相A_所属']) + '）</div></div>' +
+      '<b>' + esc(names(m, '自')) + '</b><div class="sub">対 ' + esc(names(m, '相')) + '（' + esc(m['チーム内'] ? 'チーム内' : m['相A_所属']) + '）</div></div>' +
       '<div style="text-align:right">' + (m['シート画像ID'] ? '<div class="sub">写真あり</div>' : '') + '<div class="res num ' + (m['結果'] === '勝' ? 'win' : 'lose') + '">' + esc(m['ゲームカウント']) + '</div><div class="sub">' + esc(m['結果']) + '</div></div></button>').join('');
     $('list').querySelectorAll('[data-id]').forEach((b) => { b.onclick = () => openMatch(b.dataset.id); });
   } catch (e) {
@@ -120,7 +120,7 @@ async function openMatch(id) {
     const d = await api('getMatch', { id });
     const m = d.match;
     let h = '<div class="card stack" style="text-align:center"><div class="muted">' + esc([m['日付'], m['大会名'], m['回戦'], m['性別'] + m['種目'], m['試合形式'] + 'ゲームマッチ'].filter(Boolean).join('　')) + '</div>' +
-      '<b>' + esc(names(m, '自')) + '（' + esc(team) + '）</b><div class="muted">対</div><b>' + esc(names(m, '相')) + '（' + esc(m['相A_所属']) + '）</b>' +
+      '<b>' + esc(names(m, '自')) + '（' + esc(m['チーム内'] ? 'チーム内' : team) + '）</b><div class="muted">対</div><b>' + esc(names(m, '相')) + '（' + esc(m['チーム内'] ? 'チーム内' : m['相A_所属']) + '）</b>' +
       '<div class="res num ' + (m['結果'] === '勝' ? 'win' : 'lose') + '" style="font-size:36px">' + esc(m['ゲームカウント']) + '</div><div>' + esc(m['結果']) +
       '　' + d.games.map((g) => g['自ポイント'] + '-' + g['相ポイント']).join('　') + '</div>' +
       (m['自_陣形'] || m['相_陣形'] ? '<div class="muted">陣形：' + esc(m['自_陣形'] || '―') + '／相手 ' + esc(m['相_陣形'] || '―') + '</div>' : '') +
