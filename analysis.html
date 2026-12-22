@@ -48,6 +48,7 @@
         <div class="grid2">
           <div><label class="label" for="fGender">性別</label><select class="field" id="fGender"><option value="">すべて</option><option>男子</option><option>女子</option></select></div>
           <div><label class="label" for="fType">種目</label><select class="field" id="fType"><option value="">すべて</option><option value="D">ダブルス</option><option value="S">シングルス</option></select></div>
+          <div><label class="label" for="fScope">試合の相手</label><select class="field" id="fScope"><option value="">すべて</option><option value="ext">他チームとの試合だけ</option><option value="int">チーム内の試合だけ</option></select></div>
           <div><label class="label" for="fOppTeam">対戦相手のチーム</label><select class="field" id="fOppTeam"></select></div>
           <div><label class="label" for="fOppPlayer">対戦相手の選手</label><select class="field" id="fOppPlayer"></select></div>
           <div><label class="label" for="fPos">ポジション（その試合での）</label><select class="field" id="fPos"><option value="">すべて</option><option value="前衛">前衛として出た試合</option><option value="後衛">後衛として出た試合</option><option value="両方">両方として出た試合</option></select></div>
@@ -97,7 +98,7 @@ function pairCandidates() {
 }
 function oppTeams() {
   const t = {};
-  DB.matches.forEach((m) => { if (m.oppTeam) t[m.oppTeam] = (t[m.oppTeam] || 0) + 1; });
+  DB.matches.forEach((m) => { if (m.oppTeam && !m.internal) t[m.oppTeam] = (t[m.oppTeam] || 0) + 1; });
   return Object.keys(t).sort((a, b) => t[b] - t[a]);
 }
 
@@ -125,7 +126,7 @@ function drawPicker() {
       addSubject({ kind: 'pair', ids: p.ids, label: p.label });
     };
   } else if (kind === 'own') {
-    host.innerHTML = '<div class="row"><button class="btn" id="pkOwn">' + esc(REP.team()) + ' 全体を追加</button><button class="btn" id="pkOpp">対戦相手 全体を追加</button></div>';
+    host.innerHTML = '<div class="row"><button class="btn" id="pkOwn">' + esc(REP.team()) + ' 全体を追加</button><button class="btn" id="pkOpp">対戦相手 全体を追加</button></div><div class="muted" style="font-size:12px">チーム全体と対戦相手全体には、チーム内の試合は入りません。</div>';
     $('pkOwn').onclick = () => addSubject({ kind: 'own', ids: [], label: REP.team() + ' 全体' });
     $('pkOpp').onclick = () => addSubject({ kind: 'oppAll', ids: [], label: '対戦相手 全体' });
   } else if (kind === 'oppTeam') {
@@ -178,8 +179,13 @@ function drawFilters() {
   $('fOppTeam').innerHTML = '<option value="">すべて</option>' + oppTeams().map((t) => '<option>' + esc(t) + '</option>').join('');
   const used = usedPlayerIds();
   const opp = MASTER.players.filter((p) => p['区分'] === '相手' && used[p['選手ID']] && (!f.oppTeam || p['所属'] === f.oppTeam));
-  $('fOppPlayer').innerHTML = '<option value="">すべて</option>' + opp.map((p) => '<option value="' + esc(p['選手ID']) + '">' + esc(playerLabel(p)) + '</option>').join('');
-  [['fGender', 'gender'], ['fType', 'type'], ['fOppTeam', 'oppTeam'], ['fOppPlayer', 'oppPlayer'], ['fPos', 'pos'], ['fForm', 'form']].forEach(([id, k]) => {
+  // チーム内の試合で相手になった、チームの選手
+  const mates = {};
+  DB.matches.forEach((m) => { if (m.internal) Object.keys(m.slots).forEach((s) => { mates[m.slots[s].id] = true; }); });
+  const ownOpp = f.oppTeam ? [] : MASTER.players.filter((p) => p['区分'] === '選抜' && mates[p['選手ID']]).sort((a, b) => (Number(a['番号']) || 999) - (Number(b['番号']) || 999));
+  $('fOppPlayer').innerHTML = '<option value="">すべて</option>' + opp.map((p) => '<option value="' + esc(p['選手ID']) + '">' + esc(playerLabel(p)) + '</option>').join('') +
+    (ownOpp.length ? '<optgroup label="チーム内の試合の相手">' + ownOpp.map((p) => '<option value="' + esc(p['選手ID']) + '">' + esc(playerLabel(p)) + '</option>').join('') + '</optgroup>' : '');
+  [['fScope', 'scope'], ['fGender', 'gender'], ['fType', 'type'], ['fOppTeam', 'oppTeam'], ['fOppPlayer', 'oppPlayer'], ['fPos', 'pos'], ['fForm', 'form']].forEach(([id, k]) => {
     $(id).value = f[k] || '';
     $(id).onchange = () => { f[k] = $(id).value; if (k === 'oppTeam') { f.oppPlayer = ''; drawFilters(); } save(); run(); };
   });
@@ -193,6 +199,7 @@ function describe() {
   if (f.kinds && f.kinds.length) parts.push(f.kinds.join('・'));
   if (f.gender) parts.push(f.gender);
   if (f.type) parts.push(f.type === 'D' ? 'ダブルス' : 'シングルス');
+  if (f.scope) parts.push(f.scope === 'int' ? 'チーム内の試合' : '他チームとの試合');
   if (f.oppTeam) parts.push('対 ' + f.oppTeam);
   if (f.oppPlayer && DB.players[f.oppPlayer]) parts.push('対 ' + DB.players[f.oppPlayer]['氏名']);
   if (f.pos) parts.push(f.pos + 'として出た試合');
