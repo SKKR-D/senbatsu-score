@@ -84,7 +84,7 @@ const REP = (function () {
     st.matches.slice().reverse().forEach(function (x) {
       const m = x.m, os = x.side === '自' ? '相' : '自';
       const g = m.score.split('-'), sc = x.side === '自' ? m.score : (g[1] + '-' + g[0]);
-      const opTeam = os === '相' ? m.oppTeam : team();
+      const opTeam = m.internal ? 'チーム内' : (os === '相' ? m.oppTeam : team());
       h += '<tr><td class="n">' + esc(m.date) + '</td><td>' + esc(m.tourName) + ' ' + esc(m.round) + '</td><td><a href="matches.html?id=' + encodeURIComponent(m.id) + '">' + esc(sideNames(m, x.side)) + '</a> 対 ' + esc(sideNames(m, os)) + '（' + esc(opTeam) + '）</td>' +
         '<td class="n" style="color:' + (x.won === true ? 'var(--own)' : x.won === false ? 'var(--opp)' : 'var(--dim)') + ';font-weight:700">' + esc(sc) + ' ' + (x.won === null ? '打切' : x.won ? '勝' : '負') + '</td></tr>';
     });
