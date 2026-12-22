@@ -84,7 +84,7 @@ function render() {
     const m = x.m, mine = x.slots[0], side = x.side, os = side === '自' ? '相' : '自';
     const partner = [side + 'A', side + 'B'].filter((s) => s !== mine && m.slots[s]).map((s) => m.slots[s].name).join('');
     const g = m.score.split('-'), sc = side === '自' ? m.score : g[1] + '-' + g[0];
-    h += '<tr><td class="n">' + esc(m.date) + '</td><td>' + esc(m.tourName + ' ' + m.round) + '</td><td>' + esc(partner || '（シングルス）') + '</td><td>' + esc(REP.sideNames(m, os)) + '（' + esc(os === '相' ? m.oppTeam : REP.team()) + '）</td>' +
+    h += '<tr><td class="n">' + esc(m.date) + '</td><td>' + esc(m.tourName + ' ' + m.round) + '</td><td>' + esc(partner || '（シングルス）') + '</td><td>' + esc(REP.sideNames(m, os)) + '（' + esc(m.internal ? 'チーム内' : (os === '相' ? m.oppTeam : REP.team())) + '）</td>' +
       '<td class="n ' + (x.won ? 'res-w' : x.won === false ? 'res-l' : '') + '">' + esc(sc) + ' ' + (x.won === null ? '打切' : x.won ? '勝' : '負') + '</td></tr>';
   });
   h += '</tbody></table></div></div>';
