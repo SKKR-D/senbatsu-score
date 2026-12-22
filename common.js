@@ -63,3 +63,15 @@ function today() {
   const p = function (n) { return String(n).padStart(2, '0'); };
   return d.getFullYear() + '/' + p(d.getMonth() + 1) + '/' + p(d.getDate());
 }
+
+/** 試合の準備で最初に選んでおく大会：今日を含む大会 → いちばん近い過去の大会 → いちばん近い先の大会 */
+function defaultTour(list) {
+  const t = today().replace(/-/g, '/');
+  const d = (x) => String(x || '').replace(/-/g, '/');
+  const on = list.filter((x) => d(x['開始日']) <= t && t <= (d(x['終了日']) || d(x['開始日'])));
+  if (on.length) return on[0];
+  const past = list.filter((x) => d(x['開始日']) <= t).sort((a, b) => d(b['開始日']).localeCompare(d(a['開始日'])));
+  if (past.length) return past[0];
+  const next = list.slice().sort((a, b) => d(a['開始日']).localeCompare(d(b['開始日'])));
+  return next[0] || null;
+}
