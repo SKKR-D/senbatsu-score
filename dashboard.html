@@ -10,6 +10,9 @@
 <style>
   .res-w { color: var(--own); font-weight: 700; } .res-l { color: var(--opp); font-weight: 700; }
   .ml { font-size: 12px; color: var(--dim); }
+  .nw { white-space: nowrap; }
+  .rec td { vertical-align: top; } .rec td.tot { background: #EEF4FF; } .rec td.who { padding-top: 12px; font-size: 15px; border-bottom: 2px solid var(--own); }
+  .rec tbody { break-inside: avoid; }
 </style>
 </head>
 <body>
@@ -32,6 +35,44 @@ const $ = (id) => document.getElementById(id);
 let DB = null, MASTER = null;
 
 function pick(o, f) { const s = STA.analyze(DB, o, f); return s; }
+
+/** 選手ごとの戦績（何日目に、だれと組んで何勝何敗か）。ミーティングで、選抜ノートの発表と照らし合わせる */
+function dayRecords(entries, tid) {
+  // 何日目かは、男女それぞれ、この大会で試合を記録した日の順に数える
+  const days = {};
+  DB.matches.filter((m) => m.tourId === tid).forEach((m) => { const d = days[m.gender] = days[m.gender] || []; if (d.indexOf(m.date) < 0) d.push(m.date); });
+  Object.values(days).forEach((d) => d.sort());
+  const people = {};
+  entries.forEach((x) => {
+    const ss = (x.m.single ? ['A'] : ['A', 'B']).map((c) => x.side + c);
+    ss.forEach((s, i) => {
+      const me = x.m.slots[s];
+      if (!me) return;
+      const mate = x.m.single ? null : x.m.slots[ss[1 - i]];
+      const key = x.m.single ? 'S' : mate ? mate.id : '?', name = x.m.single ? 'シングルス' : mate ? mate.name + 'と組んで' : 'ペアの記録なし';
+      const p = people[me.id] = people[me.id] || { name: me.name, no: Number(me.no) || 999, gender: x.m.gender, days: {}, all: {} };
+      [p.days[x.m.date] = p.days[x.m.date] || {}, p.all].forEach((box) => {
+        const r = box[key] = box[key] || { name, win: 0, lose: 0, stop: 0 };
+        if (x.won === null) r.stop++; else if (x.won) r.win++; else r.lose++;
+      });
+    });
+  });
+  const wl = (r) => r.win + '勝' + r.lose + '敗' + (r.stop ? '（打切' + r.stop + '）' : '');
+  const zen = (n) => n < 10 ? String.fromCharCode(0xFF10 + n) : String(n);
+  const line = (label, sub, box, cls) => {
+    const list = Object.values(box), sum = list.reduce((a, r) => ({ win: a.win + r.win, lose: a.lose + r.lose, stop: a.stop + r.stop }), { win: 0, lose: 0, stop: 0 });
+    return '<td class="nw ' + cls + '">' + label + (sub ? '<div class="ml">' + esc(sub) + '</div>' : '') + '</td><td class="' + cls + '">' +
+      list.map((r) => '<div>' + esc(r.name) + '　<span class="nw">' + wl(r) + '</span></div>').join('') + '</td><td class="n ' + cls + '"><b class="nw">' + wl(sum) + '</b></td>';
+  };
+  return '<div class="card" id="dayRecords"><b>選手ごとの戦績（日ごと・ペアごと）</b><div class="muted">ミーティングで、選抜ノートの戦績と照らし合わせるための表です。日の数え方は、この大会で試合を記録した日の順です。</div>' +
+    '<div class="tablebox"><table class="tbl rec"><thead><tr><th>日</th><th>ペアごとの勝敗</th><th class="n">計</th></tr></thead>' +
+    Object.keys(people).map((id) => people[id]).sort((a, b) => a.no - b.no).map((p) => {
+      const ds = Object.keys(p.days).sort(), many = (days[p.gender] || []).length > 1;
+      const rows = ds.map((d) => line(many ? zen(days[p.gender].indexOf(d) + 1) + '日目' : '', d.replace(/^\d+\/0?(\d+)\/0?(\d+)$/, '$1/$2') || '日付なし', p.days[d], ''));
+      if (ds.length > 1) rows.push(line('<b>合計</b>', '', p.all, 'tot'));
+      return '<tbody>' + '<tr><td colspan="3" class="who"><b>' + esc(p.name) + '</b></td></tr>' + rows.map((r) => '<tr>' + r + '</tr>').join('') + '</tbody>';
+    }).join('') + '</table></div></div>';
+}
 
 function render() {
   const tid = $('tour').value, gender = $('gender').value;
@@ -100,6 +141,7 @@ function render() {
         '</td><td class="n">' + s.DF + '</td><td class="n">' + s.SA + '</td><td class="n">' + s.RA + '</td><td class="n">' + s.Rm1 + '</td><td class="n">' + s.Rm2 + '</td></tr>';
     });
   h += '</tbody></table></div></div>';
+  h += dayRecords(entries, tid);
 
   if (own.matches.length) {
     h += '<h2 class="sec">チームの傾向（対戦相手と比べて）</h2>';
