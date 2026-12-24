@@ -18,10 +18,15 @@
   .res-w { color: var(--own); font-weight: 700; } .res-l { color: var(--opp); font-weight: 700; }
   .note { font-size: 11px; color: var(--dim); }
   @media print {
-    .sheetA4 { border: 0; padding: 0; gap: 8px; }
+    .sheetA4 { border: 0; padding: 0 2px; gap: 7px; }
     .rhead .name { font-size: 18px; }
     .memo { border: 1px solid #999; min-height: 70px; resize: none; }
-    .cols2 { grid-template-columns: 1fr 1fr; gap: 8px; }
+    .cols2 { display: block; columns: 2; column-gap: 12px; }
+    .cols2 .blk { break-inside: avoid; margin-bottom: 7px; }
+    .blk { break-inside: avoid; }
+    .sheetA4 .tbl th, .sheetA4 .tbl td { padding: 1.5px 5px; line-height: 1.3; }
+    .sheetA4 .tbl th { font-size: 10.5px; }
+    .blk b.t { font-size: 12.5px; margin-bottom: 2px; }
     .kpis { grid-template-columns: repeat(6, 1fr); }
   }
 </style>
@@ -38,7 +43,7 @@
       <div id="tourBox" class="hidden"><label class="label" for="tour">大会</label><select class="field" id="tour"></select></div>
       <div id="rangeBox" class="row hidden" style="align-items:flex-end"><div style="flex:1"><label class="label" for="from">開始日</label><input type="date" class="field" id="from"></div><div style="flex:1"><label class="label" for="to">終了日</label><input type="date" class="field" id="to"></div></div>
     </div>
-    <div class="muted" style="font-size:12px">選手本人に渡す用です。他の選手との比較や、相手チームの分析は載りません。「指導者から」の欄に書いた内容も印刷されます。</div>
+    <div class="muted" style="font-size:12px">選手本人に渡す用です。後衛の選手には、組んだ前衛ごとの前衛率・前衛得点率も載ります。ほかの選手との比較や、相手チームの分析は載りません。「指導者から」の欄に書いた内容も印刷されます。</div>
   </div>
   <div id="result"></div>
 </div>
@@ -95,9 +100,9 @@ function render() {
     ['②2ndサービス時（守り）', STA.rate(st.serveSecond)],
     ['③1stレシーブ時（守り）', STA.rate(st.recvFirst)],
     ['④2ndレシーブ時（攻め）', STA.rate(st.recvSecond)]]) + '</tbody></table></div>';
-  // 前衛の選手には、前衛率と前衛得点率を出す
-  const me = st.people[pid] || { pos: {} };
-  const isZen = (me.pos['前衛'] || 0) > 0 && (me.pos['前衛'] || 0) >= (me.pos['後衛'] || 0);
+  // 前衛で出た試合は自分の数字、後衛で出た試合は組んだ前衛ごとの数字を出す
+  const myZen = st.zenBy[pid];
+  const mates = Object.keys(st.zenBy).filter((id) => id !== pid).map((id) => st.zenBy[id]).filter((z) => z.t).sort((a, b) => b.n - a.n);
   h += '<div class="blk"><b class="t">サーブ（自分が打ったもの）</b><table class="tbl"><tbody>' + rows([
     ['1stが入った割合', STA.ratio(st.firstIn, st.served)],
     ['1stが入ったときの得点率', STA.rate(st.wonFirst)],
@@ -105,9 +110,24 @@ function render() {
     ['サービスエース（SA）', st.SA], ['ダブルフォルト（DF）', st.DF]]) + '</tbody></table></div>';
   h += '<div class="blk"><b class="t">レシーブ</b><table class="tbl"><tbody>' + rows([
     ['レシーブエース（RA）', st.RA], ['レシーブミス（Rm）', st.Rm1], ['セカンドレシーブミス（2Rm）', st.Rm2]]) + '</tbody></table></div>';
-  if (isZen && st.zen.t) h += '<div class="blk"><b class="t">前衛</b><table class="tbl"><tbody>' + rows([
-    ['前衛率', STA.ratio(st.zen.P + st.zen.M, st.zen.t)],
-    ['前衛得点率', STA.ratio(st.zen.P, st.zen.P + st.zen.M)]]) + '</tbody></table></div>';
+  if (myZen && myZen.t) h += '<div class="blk"><b class="t">前衛（自分）</b><table class="tbl"><tbody>' + rows([
+    ['前衛率', STA.ratio(myZen.P + myZen.M, myZen.t)],
+    ['前衛得点率', STA.ratio(myZen.P, myZen.P + myZen.M)]]) + '</tbody></table></div>';
+  if (mates.length) {
+    const zr = (name, z) => '<tr><td>' + esc(name) + '<span style="color:var(--dim);white-space:nowrap">（' + z.n + '試合）</span></td><td class="n">' + STA.ratio(z.P + z.M, z.t) + '</td><td class="n">' + STA.ratio(z.P, z.P + z.M) + '</td></tr>';
+    const all = mates.reduce((a, z) => ({ n: a.n + z.n, t: a.t + z.t, P: a.P + z.P, M: a.M + z.M }), { n: 0, t: 0, P: 0, M: 0 });
+    h += '<div class="blk"><b class="t">組んだ前衛の数字（後衛で出た試合）</b><table class="tbl"><thead><tr><th>前衛</th><th class="n">前衛率</th><th class="n">前衛得点率</th></tr></thead><tbody>' +
+      mates.map((z) => zr(z.name, z)).join('') + (mates.length > 1 ? zr('合計', all) : '') + '</tbody></table></div>';
+  }
+
+  h += '<div class="blk"><b class="t">ラリーの長さ別の取得率</b><table class="tbl"><tbody>' + rows([
+    [STA.RALLY[0][1], STA.rate(st.rally.s)],
+    ['　１・２本目（サーブ・レシーブ）', STA.rate(st.rally.e)],
+    ['　３・４本目', STA.rate(st.rally.t)],
+    [STA.RALLY[1][1], STA.rate(st.rally.m)],
+    [STA.RALLY[2][1], STA.rate(st.rally.l)],
+    ['自分のミス：１・２本目／３・４本目', st.missE + '／' + st.miss34]]) + '</tbody></table>' +
+    '<div class="note">ラリーの本数を書いたポイントだけで数えています</div></div>';
 
   // 打球
   const shots = STA.SHOTS.filter((s) => st.shotP[s[0]] || st.shotM[s[0]]);
@@ -127,14 +147,6 @@ function render() {
     ['デュースでの取得率', STA.rate(st.deuce)],
     ['ゲームポイントを握ったとき', STA.rate(st.gpFor)],
     ['ゲームポイントを握られたとき', STA.rate(st.gpAgainst)]]) + '</tbody></table></div>';
-  h += '<div class="blk"><b class="t">ラリーの長さ別の取得率</b><table class="tbl"><tbody>' + rows([
-    [STA.RALLY[0][1], STA.rate(st.rally.s)],
-    ['　１・２本目（サーブ・レシーブ）', STA.rate(st.rally.e)],
-    ['　３・４本目', STA.rate(st.rally.t)],
-    [STA.RALLY[1][1], STA.rate(st.rally.m)],
-    [STA.RALLY[2][1], STA.rate(st.rally.l)],
-    ['自分のミス：１・２本目／３・４本目', st.missE + '／' + st.miss34]]) + '</tbody></table>' +
-    '<div class="note">ラリーの本数を書いたポイントだけで数えています</div></div>';
   h += '</div>';
 
   const tr = REP.trend(st);
@@ -155,7 +167,7 @@ async function init() {
   try { const d = await REP.load(); DB = d.db; MASTER = d.master; }
   catch (e) { if (e.auth) { location.href = 'index.html'; return; } $('loading').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; return; }
   const used = {};
-  DB.matches.forEach((m) => ['自A', '自B'].forEach((s) => { if (m.slots[s]) used[m.slots[s].id] = (used[m.slots[s].id] || 0) + 1; }));
+  DB.matches.forEach((m) => ['自A', '自B', '相A', '相B'].forEach((s) => { if (m.slots[s]) used[m.slots[s].id] = (used[m.slots[s].id] || 0) + 1; }));
   const own = MASTER.players.filter((p) => p['区分'] !== '相手').sort((a, b) => (Number(a['番号']) || 999) - (Number(b['番号']) || 999));
   $('player').innerHTML = own.map((p) => '<option value="' + esc(p['選手ID']) + '">' + (p['番号'] ? 'No.' + esc(p['番号']) + ' ' : '') + esc(p['氏名']) + '（' + (used[p['選手ID']] || 0) + '試合）</option>').join('');
   const tours = MASTER.tournaments.slice().sort((a, b) => String(b['開始日']).localeCompare(String(a['開始日'])));
