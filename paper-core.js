@@ -109,8 +109,11 @@ const PAPER = (function () {
     return finish();
   }
 
+  /** ポイントカウントを読む。ゲームが決まったときの丸数字（例：④-2、(4)-2、○4-2）も数字として読む */
   function parseCount(t) {
-    const m = norm(t).match(/^(\d{1,2})\s*[-－ー―‐‑−~〜]\s*(\d{1,2})$/);
+    const u = norm(t).replace(/[⓪①-⑳]/g, function (c) { return c === '⓪' ? '0' : String(c.charCodeAt(0) - 0x2460 + 1); })
+      .replace(/[○〇◯]\s*(?=\d)/g, '').replace(/\((\d{1,2})\)/g, '$1');
+    const m = u.match(/^(\d{1,2})\s*[-－ー―‐‑−~〜]\s*(\d{1,2})$/);
     return m ? [Number(m[1]), Number(m[2])] : null;
   }
 
