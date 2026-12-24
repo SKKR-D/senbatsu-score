@@ -158,7 +158,7 @@ const STA = (function () {
     const st = {
       subject: subject, matches: [], win: 0, lose: 0, abort: 0,
       games: wt(), finals: wt(), points: wt(), sideServe: wt(), sideRecv: wt(), serveFirst: wt(), serveSecond: wt(), recvFirst: wt(), recvSecond: wt(),
-      zen: { t: 0, P: 0, M: 0 },
+      zen: { t: 0, P: 0, M: 0 }, zenBy: {},
       served: 0, firstIn: 0, wonFirst: wt(), wonSecond: wt(), DF: 0, SA: 0, RA: 0, Rm1: 0, Rm2: 0,
       P: 0, M: 0, bare: 0, bareLost: 0, oppMiss: 0, oppP: 0, mateP: 0, mateM: 0,
       shotP: {}, shotM: {}, fbP: { F: 0, B: 0 }, fbM: { F: 0, B: 0 }, course: {}, miss: {}, fouls: {},
@@ -202,16 +202,24 @@ const STA = (function () {
       // その試合の、対象の側の前衛（ダブルスで前衛が１人に決まっているときだけ）
       const zens = m.single ? [] : [side + 'A', side + 'B'].filter(function (s) { return m.slots[s] && m.slots[s].pos === '前衛'; });
       const zenSlot = zens.length === 1 ? zens[0] : '';
+      // 前衛の選手ごとの内訳（後衛のレポートで、組んだ前衛ごとの数字を出す）
+      let zb = null;
+      if (zenSlot) {
+        const zid = m.slots[zenSlot].id;
+        zb = st.zenBy[zid] = st.zenBy[zid] || { id: zid, name: m.slots[zenSlot].name, n: 0, win: 0, lose: 0, t: 0, P: 0, M: 0 };
+        zb.n++;
+        if (won === true) zb.win++; else if (won === false) zb.lose++;
+      }
 
       m.points.forEach(function (p) {
         const w = p.winner === side;
         // サーブ・レシーブで決まった・終わったポイント（SA・DF・RA・Rm・2Rm）
         const srv = p.special === 'SA' || p.special === 'DF' || p.special === 'RA' || !!p.rm;
         if (zenSlot) {
-          st.zen.t++;
+          st.zen.t++; zb.t++;
           // 前衛の記号からは除く
-          if (p.slot === zenSlot && !srv && p.col === 'P') st.zen.P++;
-          if (p.slot === zenSlot && !srv && p.col === 'M') st.zen.M++;
+          if (p.slot === zenSlot && !srv && p.col === 'P') { st.zen.P++; zb.P++; }
+          if (p.slot === zenSlot && !srv && p.col === 'M') { st.zen.M++; zb.M++; }
         }
         add(st.points, w); add(bt.points, w);
         if (form && !m.single) add(st.forms[form].points, w);
