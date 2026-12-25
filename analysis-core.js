@@ -312,7 +312,7 @@ const STA = (function () {
     ['前衛率', function (s) { return ratio(s.zen.P + s.zen.M, s.zen.t); }],
     ['前衛得点率', function (s) { return ratio(s.zen.P, s.zen.P + s.zen.M); }],
     ['サーブ（対象の選手が打ったもの）', null],
-    ['1stサーブが入った割合', function (s) { return ratio(s.firstIn, s.served); }],
+    ['サーブ率', function (s) { return ratio(s.firstIn, s.served); }],
     ['1stが入ったときの得点率', function (s) { return rate(s.wonFirst); }],
     ['2ndのときの得点率', function (s) { return rate(s.wonSecond); }],
     ['ダブルフォルト', function (s) { return String(s.DF); }],
