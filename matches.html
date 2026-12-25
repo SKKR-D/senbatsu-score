@@ -61,7 +61,7 @@ async function loadList() {
   }
 }
 
-/** 選手ごとの合計（ポイント・ミス・1stの入った割合） */
+/** 選手ごとの合計（ポイント・ミス・サーブ率） */
 function playerTotals(m, points) {
   const slots = m['種目'] === 'シングルス' ? ['自A', '相A'] : ['自A', '自B', '相A', '相B'];
   return slots.map((s) => {
@@ -93,7 +93,7 @@ function shrink(file) {
 async function drawPhotos(id, ids) {
   const box = $('photos');
   if (!box) return;
-  box.innerHTML = ids.length ? ids.map((f) => '<figure><img data-f="' + esc(f) + '" alt="スコアシートの写真"><button class="no-print" data-del="' + esc(f) + '">削除</button></figure>').join('') : '<div class="muted">まだ写真はありません</div>';
+  box.innerHTML = ids.length ? ids.map((f) => '<figure><img data-f="' + esc(f) + '" alt="スコア用紙の写真"><button class="no-print" data-del="' + esc(f) + '">削除</button></figure>').join('') : '<div class="muted">まだ写真はありません</div>';
   box.querySelectorAll('[data-del]').forEach((b) => {
     b.onclick = async () => {
       if (!confirm('この写真を削除します（ドライブのごみ箱に移します）。よろしいですか？')) return;
@@ -125,7 +125,7 @@ async function openMatch(id) {
       '　' + d.games.map((g) => g['自ポイント'] + '-' + g['相ポイント']).join('　') + '</div>' +
       (m['自_陣形'] || m['相_陣形'] ? '<div class="muted">陣形：' + esc(m['自_陣形'] || '―') + '／相手 ' + esc(m['相_陣形'] || '―') + '</div>' : '') +
       (m['メモ'] ? '<div class="muted">' + esc(m['メモ']) + '</div>' : '') + '</div>';
-    h += '<div class="card"><b>選手ごとの合計</b><div class="tablebox"><table><thead><tr><th>選手</th><th>ポイント</th><th>ミス</th><th>1stが入った割合</th></tr></thead><tbody>' +
+    h += '<div class="card"><b>選手ごとの合計</b><div class="tablebox"><table><thead><tr><th>選手</th><th>ポイント</th><th>ミス</th><th>サーブ率</th></tr></thead><tbody>' +
       playerTotals(m, d.points).map((t) => '<tr><td><b style="color:' + (t.slot[0] === '自' ? 'var(--own)' : 'var(--opp)') + '">' + t.slot + '</b> ' + esc(t.name) + '</td><td class="num">' + t.P + '</td><td class="num">' + t.M + '</td><td class="num">' + t.first + '</td></tr>').join('') +
       '</tbody></table></div></div>';
     h += '<div class="card"><b>ポイントの記録</b>';
@@ -137,7 +137,7 @@ async function openMatch(id) {
         '</tbody></table></div>';
     });
     h += '</div>';
-    h += '<div class="card stack"><b>スコアシートの写真</b><div class="photos" id="photos"></div>' +
+    h += '<div class="card stack"><b>スコア用紙の写真</b><div class="photos" id="photos"></div>' +
       '<label class="btn no-print" style="display:flex;align-items:center;justify-content:center">写真を追加する<input type="file" id="photoIn" accept="image/*" multiple hidden></label><div class="muted no-print" id="photoMsg"></div></div>';
     h += '<div class="acts no-print"><button class="btn" id="aPrint">印刷・PDF</button><button class="btn" id="aEdit">この試合を直す</button><button class="btn" id="aDel" style="color:#B91C1C">この試合を削除</button></div>';
     $('detailView').innerHTML = h;
