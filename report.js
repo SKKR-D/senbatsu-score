@@ -66,7 +66,7 @@ const REP = (function () {
 
   function trend(st) {
     if (st.tourOrder.length < 2) return '';
-    let h = '<div class="tablebox"><table class="tbl"><thead><tr><th>大会</th><th class="n">勝敗</th><th class="n">ポイント取得率</th><th class="n">1stが入った割合</th><th class="n">P</th><th class="n">M</th></tr></thead><tbody>';
+    let h = '<div class="tablebox"><table class="tbl"><thead><tr><th>大会</th><th class="n">勝敗</th><th class="n">ポイント取得率</th><th class="n">サーブ率</th><th class="n">P</th><th class="n">M</th></tr></thead><tbody>';
     st.tourOrder.forEach(function (k) {
       const t = st.byTour[k];
       h += '<tr><td>' + esc(t.name) + '<div class="muted">' + esc(t.date) + '</div></td><td class="n">' + t.win + '勝' + t.lose + '敗</td><td class="n">' + STA.rate(t.points) + '</td><td class="n">' + STA.ratio(t.firstIn, t.served) + '</td><td class="n">' + t.P + '</td><td class="n">' + t.M + '</td></tr>';
