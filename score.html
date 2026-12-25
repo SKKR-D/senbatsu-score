@@ -620,7 +620,7 @@ function showEnd() {
   const w = gamesWon();
   const names = (side) => slotsOf(side).map((s) => S.slots[s].name).join('・');
   $('eMeta').textContent = [S.meta.tournamentName, S.meta.round].filter(Boolean).join('　');
-  $('eNames').textContent = S.internal ? names('自') + '　対　' + names('相') + '（チーム内）' : names('自') + '（' + team + '）　対　' + names('相') + '（' + S.oppTeam + '）';
+  $('eNames').textContent = S.internal ? names('自') + '　対　' + names('相') + '（チーム内）' : names('自') + '（' + ownTeam() + '）　対　' + names('相') + '（' + S.oppTeam + '）';
   $('eScore').textContent = w.j + '-' + w.a;
   $('eResult').textContent = S.aborted ? '打ち切り' : (w.j > w.a ? '勝ち' : '負け');
   $('eGames').textContent = S.games.filter((g) => g.points.length).map((g) => { const p = gamePts(g); return p.j + '-' + p.a; }).join('　');
