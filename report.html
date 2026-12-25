@@ -71,7 +71,7 @@ function render() {
   const posCount = {};
   st.matches.forEach((x) => { const s = x.slots[0], pos = x.m.slots[s].pos || ''; if (pos) posCount[pos] = (posCount[pos] || 0) + 1; });
   let h = '<div class="sheetA4">';
-  h += '<div class="rhead"><div><div class="sub">' + esc(REP.team()) + '　個人レポート</div><div class="name">' + (p['番号'] ? 'No.' + esc(p['番号']) + '　' : '') + esc(p['氏名']) + '</div></div>' +
+  h += '<div class="rhead"><div><div class="sub">' + esc(REP.team()) + '　選手レポート</div><div class="name">' + (p['番号'] ? 'No.' + esc(p['番号']) + '　' : '') + esc(p['氏名']) + '</div></div>' +
     '<div class="sub" style="text-align:right">' + esc(perText) + '<br>作成 ' + esc(today()) + '</div></div>';
   if (!st.matches.length) { $('result').innerHTML = h + '<div class="muted">この期間の試合はありません</div></div>'; return; }
   const k = (label, val, sub) => '<div class="kpi"><span>' + label + '</span><b>' + val + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>';
@@ -79,7 +79,7 @@ function render() {
     k('試合', st.matches.length, st.win + '勝' + st.lose + '敗') +
     k('ゲーム取得率', STA.pct(st.games.w, st.games.t), st.games.w + '/' + st.games.t) +
     k('ポイント取得率', STA.pct(st.points.w, st.points.t), st.points.w + '/' + st.points.t) +
-    k('1stが入った割合', STA.pct(st.firstIn, st.served), st.firstIn + '/' + st.served) +
+    k('サーブ率', STA.pct(st.firstIn, st.served), st.firstIn + '/' + st.served) +
     k('決め球（P）', st.P, '１試合 ' + (st.P / st.matches.length).toFixed(1)) +
     k('ミス（M）', st.M, '１試合 ' + (st.M / st.matches.length).toFixed(1)) + '</div>';
 
@@ -104,7 +104,7 @@ function render() {
   const myZen = st.zenBy[pid];
   const mates = Object.keys(st.zenBy).filter((id) => id !== pid).map((id) => st.zenBy[id]).filter((z) => z.t).sort((a, b) => b.n - a.n);
   h += '<div class="blk"><b class="t">サーブ（自分が打ったもの）</b><table class="tbl"><tbody>' + rows([
-    ['1stが入った割合', STA.ratio(st.firstIn, st.served)],
+    ['サーブ率', STA.ratio(st.firstIn, st.served)],
     ['1stが入ったときの得点率', STA.rate(st.wonFirst)],
     ['2ndのときの得点率', STA.rate(st.wonSecond)],
     ['サービスエース（SA）', st.SA], ['ダブルフォルト（DF）', st.DF]]) + '</tbody></table></div>';
@@ -159,7 +159,7 @@ function render() {
   const memo = $('memo');
   try { memo.value = localStorage.getItem(memoKey()) || ''; } catch (e) {}
   memo.oninput = () => { try { localStorage.setItem(memoKey(), memo.value); } catch (e) {} };
-  document.title = (p['氏名'] || '') + '_個人レポート_' + perText.replace(/[\/\\:*?"<>|]/g, '');
+  document.title = (p['氏名'] || '') + '_選手レポート_' + perText.replace(/[\/\\:*?"<>|]/g, '');
 }
 
 async function init() {
