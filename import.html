@@ -55,12 +55,13 @@
     </div>
     <div class="row" style="align-items:flex-end">
       <div style="flex:2;min-width:0"><label class="label" for="sTour">大会</label><select class="field" id="sTour"></select></div>
-      <div style="flex:1;min-width:0"><label class="label" for="sRound">回戦</label><input class="field" id="sRound" placeholder="例：２回戦"></div>
+      <div style="flex:1;min-width:0" id="sRoundBox"><label class="label" for="sRound">回戦</label><input class="field" id="sRound" placeholder="例：２回戦"></div>
     </div>
     <div class="row" style="align-items:flex-end">
       <div style="flex:1"><label class="label" for="sDate">日付</label><input class="field" id="sDate"></div>
       <div style="flex:1"><label class="label" for="sScorer">取り込んだ人</label><input class="field" id="sScorer" placeholder="名前"></div>
     </div>
+    <div id="tieHost"></div>
     <div class="two">
       <div><span class="label">性別</span><div class="seg" id="sGender" style="grid-template-columns:repeat(2,minmax(0,1fr))"><button data-v="男子" class="on">男子</button><button data-v="女子">女子</button></div></div>
       <div><span class="label">種目</span><div class="seg" id="sType" style="grid-template-columns:repeat(2,minmax(0,1fr))"><button data-v="D" class="on">ダブルス</button><button data-v="S">シングルス</button></div></div>
@@ -72,12 +73,14 @@
       <div id="rowJA"></div><div id="rowJB"></div>
     </div>
     <div class="card stack" style="border-top:4px solid var(--opp)">
-      <div><span class="label">試合の相手</span><div class="seg" id="sScope" style="grid-template-columns:repeat(2,minmax(0,1fr))"><button data-v="ext" class="on">他チーム</button><button data-v="int">チーム内</button></div></div>
+      <span class="label hidden" style="color:var(--opp)" id="sOppTitle">相手の選手</span>
+      <div id="sScopeBox"><span class="label">試合の相手</span><div class="seg" id="sScope" style="grid-template-columns:repeat(2,minmax(0,1fr))"><button data-v="ext" class="on">他チーム</button><button data-v="int">チーム内</button></div></div>
       <div id="sOppTeamBox"><label class="label" for="sOppTeam">相手チーム名</label><input class="field" id="sOppTeam" list="dlTeams" placeholder="例：〇〇中"></div>
       <div class="muted hidden" id="sIntNote">チーム内の試合は、両方のペアの成績が本人の分析に入ります。チーム全体の勝敗には数えません。</div>
       <div id="rowAA"></div><div id="rowAB"></div>
     </div>
     <datalist id="dlTeams"></datalist><datalist id="dlOpp"></datalist>
+    <div id="dupBox" style="scroll-margin-top:70px"></div>
     <div class="err" id="e1"></div>
     <button class="btn main" id="to2">次へ（記録を確かめる）</button>
     <button class="btn" id="back1">用紙に戻る</button>
@@ -120,6 +123,7 @@
 <div id="ovHost"></div>
 
 <script src="common.js"></script>
+<script src="tie-core.js"></script>
 <script src="sheetimg.js"></script>
 <script src="paper-core.js"></script>
 <script>
@@ -128,6 +132,7 @@ const MASTER_KEY = 'stsc_master';
 const LABEL = PAPER.LABEL;
 let master = { players: [], tournaments: [] };
 let team = localStorage.getItem(TEAM_KEY) || '自チーム';
+let tieUi = null, REPLACE = '';   // REPLACE：入れ替える試合（ゲームカウントだけの記録）のID
 const setup = { gender: '男子', type: 'D', maxG: '7', internal: false, pos: { jA: '', jB: '', aA: '', aB: '' } };
 let INFO = null;   // 試合の情報（v1で決めたもの）
 let HEADER = null; // 用紙の上の欄（読み取り結果）
@@ -167,7 +172,7 @@ function drawSetup() {
   const sel = (slot) => '<div class="row"><span style="width:34px;font-size:12px;font-weight:700">' + LABEL[slot] + '</span><select class="field" id="sel' + slot.toUpperCase() + '" style="flex:1;min-width:0"><option value="">選ぶ</option>' +
     own.map((p) => '<option value="' + esc(p['選手ID']) + '">' + (p['番号'] ? 'No.' + esc(p['番号']) + ' ' : '') + esc(p['氏名']) + '</option>').join('') + '</select>' + posSeg(slot) + '</div>';
   const inp = (slot) => '<div class="row"><span style="width:34px;font-size:12px;font-weight:700">' + LABEL[slot] + '</span><input class="field" id="in' + slot.toUpperCase() + '" list="dlOpp" placeholder="名前" style="flex:1;min-width:0">' + posSeg(slot) + '</div>';
-  $('sOwnTitle').textContent = team + '（名簿から選ぶ）';
+  $('sOwnTitle').textContent = (setup.kind === 'team' && setup.tie.team ? setup.tie.team : team) + '（名簿から選ぶ）';
   $('rowJA').innerHTML = sel('jA'); $('rowJB').innerHTML = single ? '' : sel('jB');
   const oppRow = setup.internal ? sel : inp;
   $('rowAA').innerHTML = oppRow('aA'); $('rowAB').innerHTML = single ? '' : oppRow('aB');
@@ -200,6 +205,8 @@ function readSetup() {
   const single = setup.type === 'S';
   const tour = master.tournaments.filter((t) => t['大会ID'] === $('sTour').value)[0];
   if (!tour) return '大会を選んでください';
+  const te = tieUi.check();
+  if (te) return te;
   const pick = (slot) => master.players.filter((p) => p['選手ID'] === $('sel' + slot.toUpperCase()).value)[0];
   const jA = pick('jA'), jB = single ? null : pick('jB');
   if (!jA || (!single && !jB)) return '自チームの選手を選んでください';
@@ -223,7 +230,7 @@ function readSetup() {
   localStorage.setItem('stsc_imp_maxG', setup.maxG);
   const mk = (p, slot) => ({ id: p['選手ID'], name: p['氏名'], no: p['番号'] || '', pos: setup.pos[slot] || p['ふだんのポジション'] || '' });
   INFO = {
-    meta: { tournamentId: tour['大会ID'], tournamentName: tour['大会名'], round: $('sRound').value.trim(), date: $('sDate').value.trim() || today(), gender: setup.gender, type: setup.type, maxG: Number(setup.maxG), scorer, venue: HEADER && HEADER.venue || '', weather: HEADER && HEADER.weather || '' },
+    meta: { tournamentId: tour['大会ID'], tournamentName: tour['大会名'], round: setup.kind === 'team' ? tieUi.round() : $('sRound').value.trim(), date: $('sDate').value.trim() || today(), gender: setup.gender, type: setup.type, maxG: Number(setup.maxG), scorer, venue: HEADER && HEADER.venue || '', weather: HEADER && HEADER.weather || '' },
     oppTeam, internal, slots: { jA: mk(jA, 'jA'), aA: internal ? mk(pA, 'aA') : { id: '', name: aA, no: '', pos: setup.pos.aA } }
   };
   if (!single) { INFO.slots.jB = mk(jB, 'jB'); INFO.slots.aB = internal ? mk(pB, 'aB') : { id: '', name: aB, no: '', pos: setup.pos.aB }; }
@@ -452,6 +459,17 @@ function applyHeader(h) {
   }
   // 回戦と試合形式（新しい用紙だけにある欄。空なら今の選択のまま）
   if (norm(h.round)) $('sRound').value = h.round;
+  // 団体戦：回戦が「２の③」の形なら、自チーム名と合わせて決める
+  const tie = TIE.parse(h.round), paperTeam = TIE.teamOf(h.ownTeam);
+  const tourNow = master.tournaments.find((x) => x['大会ID'] === $('sTour').value);
+  if (tie) {
+    const ts = TIE.teams(tourNow && tourNow['大会名']), tm = paperTeam || (ts.length > 2 ? '岩手' : '');
+    if (!tm) msgs.push('自チーム名から、岩手ブルーか岩手レッドかを読み取れませんでした。選んでください');
+    tieUi.set({ team: tm, tie: tie.tie, no: tie.no, compact: !!tm, fixed: true });
+  } else {
+    tieUi.solo();
+    if (paperTeam) msgs.push('団体戦の用紙なら、「試合の種類」で団体戦を選び、何番目の対戦の何試合目かを入れてください');
+  }
   const gm = norm(h.games).replace(/[^0-9]/g, '');
   if (['5', '7', '9'].indexOf(gm) >= 0) { setup.maxG = gm; setSeg('sMax', gm); }
   // シングルスかダブルスか：Ｂの欄に何も書かれていなければシングルス
@@ -464,7 +482,7 @@ function applyHeader(h) {
   // 相手側の名前がどちらも名簿の選手と同じなら、チーム内の試合として読む
   const exact = (name) => { const nm = norm(name); return nm ? master.players.find((p) => p['区分'] === '選抜' && p['使用'] !== 'しない' && norm(p['氏名']) === nm) || null : null; };
   const opp = { aA: exact(h.aA_name), aB: single ? null : exact(h.aB_name) };
-  setup.internal = !!opp.aA && (single || !!opp.aB);
+  setup.internal = !tie && !!opp.aA && (single || !!opp.aB);
   setSeg('sScope', setup.internal ? 'int' : 'ext');
   if (setup.internal) msgs.push('相手側の名前が名簿の選手なので、チーム内の試合にしました');
   ['jA', 'jB', 'aA', 'aB'].forEach((s) => { setup.pos[s] = normPos(h[s + '_pos']) || (own[s] && own[s]['ふだんのポジション']) || (opp[s] && opp[s]['ふだんのポジション']) || ''; });
@@ -483,6 +501,7 @@ function applyHeader(h) {
     if ($('inAA')) $('inAA').value = h.aA_name || '';
     if ($('inAB')) $('inAB').value = h.aB_name || '';
   }
+  tieUi.draw(); tieUi.update();
   return msgs;
 }
 /** 試合の情報の画面へ（読み取ったときは上の欄を入れておく） */
@@ -659,7 +678,7 @@ async function save() {
   if (errs && !confirm('直す必要がある箇所が ' + errs + ' 件残っています。このまま保存しますか？（保存したあとも「試合を直す」で直せます）')) return;
   const first = BUILT.games[0].points.find((p) => p.server);
   const S = {
-    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    id: REPLACE || Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
     createdAt: new Date().toISOString(), source: '紙',
     meta: INFO.meta, oppTeam: INFO.oppTeam, internal: !!INFO.internal, slots: INFO.slots,
     firstServer: first ? first.server : 'jA',
@@ -698,6 +717,9 @@ async function boot() {
     b.onclick = () => { setup.internal = b.dataset.v === 'int'; setSeg('sScope', b.dataset.v); drawSetup(); };
   });
   $('sOppTeam').oninput = drawOppList;
+  tieUi = TIE.mount($('tieHost'), { setup, brief: true, tour: () => master.tournaments.filter((t) => t['大会ID'] === $('sTour').value)[0], date: () => $('sDate').value.trim() || today(), redraw: drawSetup,
+    sync: () => { setSeg('sGender', setup.gender); setSeg('sType', setup.type); setSeg('sMax', setup.maxG); } });
+  $('sTour').onchange = () => { tieUi.draw(); tieUi.update(); };
   try { master = JSON.parse(localStorage.getItem(MASTER_KEY) || 'null') || master; } catch (e) {}
   setup.maxG = localStorage.getItem('stsc_imp_maxG') || setup.maxG; setSeg('sMax', setup.maxG);
   fillTournaments(); drawSetup(); step(2); drawAiBtns(); drawPages();
@@ -711,7 +733,35 @@ async function boot() {
   try { AI = await api('aiStatus') || AI; } catch (e) {}
   drawAiBtns(); drawPages();
 }
-$('to2').onclick = () => { const e = readSetup(); $('e1').textContent = e; if (!e) toReview(); };
+$('to2').onclick = async () => {
+  REPLACE = ''; $('dupBox').innerHTML = '';
+  const e = readSetup();
+  $('e1').textContent = e;
+  if (e) return;
+  if (setup.kind === 'team') {
+    $('to2').disabled = true;
+    const c = await tieUi.clash();
+    $('to2').disabled = false;
+    if (c) { showClash(c); return; }
+  }
+  toReview();
+};
+/** 団体戦の同じ番号の試合が、もう入っているとき */
+function showClash(c) {
+  const t = setup.tie, only = c.src === '手入力';
+  const nm = (o) => Object.keys(o).filter((k) => o[k]).map((k) => o[k].name).join('・');
+  const s = INFO.slots, rec = (a, b, d) => '<div style="background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 10px"><div class="muted" style="font-size:12px;font-weight:700">' + a + '</div><b>' + b + '</b><div>' + esc(d) + '</div></div>';
+  $('dupBox').innerHTML = '<div class="card stack" style="border:2px solid #B33030;background:#FDF3F3"><div><div style="font-size:17px;font-weight:700;color:#B33030">この試合は、もう' + (c.live ? '入力中です' : '入っています') + '</div><b>' + esc(t.team + '　' + TIE.zen(t.tie) + 'つ目の対戦の' + TIE.circ(t.no)) + '</b></div>' +
+    rec(c.live ? '入力中（' + esc(c.by || 'ほかの人') + 'のスマホ）' : '入っている記録（' + (only ? 'ゲームカウントだけ' : c.src === '紙' ? '用紙の取り込み' : 'スマホ入力') + (c.by ? '、' + esc(c.by) : '') + '）', esc(c.own.join('・')) + (c.live ? '' : '　' + esc(TIE.scoreText(c.score, c.result)) + '　' + esc(c.opp.join('・'))), c.oppTeam) +
+    rec('この用紙', esc(nm({ a: s.jA, b: s.jB })) + '　対　' + esc(nm({ a: s.aA, b: s.aB })), INFO.oppTeam) +
+    (only ? '<button class="btn main" id="dupSwap">この用紙の記録と入れ替える</button>' : '') +
+    '<button class="btn' + (only ? '' : ' main') + '" id="dupStop">同じ試合なので取り込まない</button><button class="btn" id="dupFix">別の試合なので番号を直す</button>' +
+    '<div class="muted">取り込まないときも、用紙は生徒に返して、選抜ファイルに貼らせます。</div></div>';
+  if (only) $('dupSwap').onclick = () => { REPLACE = c.id; $('dupBox').innerHTML = ''; toReview(); };
+  $('dupStop').onclick = () => { location.href = 'import.html'; };
+  $('dupFix').onclick = () => { $('dupBox').innerHTML = ''; setup.compact = false; tieUi.draw(); $('tCard').scrollIntoView({ block: 'center' }); };
+  $('dupBox').scrollIntoView({ block: 'start' });
+}
 $('back1').onclick = () => { INFO = null; step(2); drawPages(); };
 $('back2').onclick = () => { step(1); $('headMsg').innerHTML = ''; };
 $('fileIn').onchange = (e) => { const f = [...e.target.files]; e.target.value = ''; addFiles(f); };

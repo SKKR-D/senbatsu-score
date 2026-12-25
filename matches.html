@@ -122,21 +122,23 @@ async function openMatch(id) {
     let h = '<div class="card stack" style="text-align:center"><div class="muted">' + esc([m['日付'], m['大会名'], m['回戦'], m['性別'] + m['種目'], m['試合形式'] + 'ゲームマッチ'].filter(Boolean).join('　')) + '</div>' +
       '<b>' + esc(names(m, '自')) + '（' + esc(m['チーム内'] ? 'チーム内' : team) + '）</b><div class="muted">対</div><b>' + esc(names(m, '相')) + '（' + esc(m['チーム内'] ? 'チーム内' : m['相A_所属']) + '）</b>' +
       '<div class="res num ' + (m['結果'] === '勝' ? 'win' : 'lose') + '" style="font-size:36px">' + esc(m['ゲームカウント']) + '</div><div>' + esc(m['結果']) +
-      '　' + d.games.map((g) => g['自ポイント'] + '-' + g['相ポイント']).join('　') + '</div>' +
+      '　' + (m['入力元'] === '手入力' ? [] : d.games).map((g) => g['自ポイント'] + '-' + g['相ポイント']).join('　') + '</div>' +
       (m['自_陣形'] || m['相_陣形'] ? '<div class="muted">陣形：' + esc(m['自_陣形'] || '―') + '／相手 ' + esc(m['相_陣形'] || '―') + '</div>' : '') +
       (m['メモ'] ? '<div class="muted">' + esc(m['メモ']) + '</div>' : '') + '</div>';
-    h += '<div class="card"><b>選手ごとの合計</b><div class="tablebox"><table><thead><tr><th>選手</th><th>ポイント</th><th>ミス</th><th>サーブ率</th></tr></thead><tbody>' +
+    const only = m['入力元'] === '手入力';
+    if (only) h += '<div class="card muted">ゲームカウントだけの記録です。ポイントの分析には入りません。</div>';
+    else h += '<div class="card"><b>選手ごとの合計</b><div class="tablebox"><table><thead><tr><th>選手</th><th>ポイント</th><th>ミス</th><th>サーブ率</th></tr></thead><tbody>' +
       playerTotals(m, d.points).map((t) => '<tr><td><b style="color:' + (t.slot[0] === '自' ? 'var(--own)' : 'var(--opp)') + '">' + t.slot + '</b> ' + esc(t.name) + '</td><td class="num">' + t.P + '</td><td class="num">' + t.M + '</td><td class="num">' + t.first + '</td></tr>').join('') +
       '</tbody></table></div></div>';
-    h += '<div class="card"><b>ポイントの記録</b>';
-    d.games.forEach((g) => {
+    if (!only) h += '<div class="card"><b>ポイントの記録</b>';
+    if (!only) d.games.forEach((g) => {
       const pts = d.points.filter((p) => p['ゲーム番号'] === g['ゲーム番号']).sort((a, b) => Number(a['ポイント番号']) - Number(b['ポイント番号']));
       h += '<div class="gtitle">第' + esc(g['ゲーム番号']) + 'ゲーム' + (g['ファイナル'] ? '（ファイナル）' : '') + '　' + esc(g['自ポイント'] + '-' + g['相ポイント']) + '</div>';
       h += '<div class="tablebox"><table><thead><tr><th>カウント</th><th>サーブ</th><th>1st</th><th>選手</th><th>欄</th><th>記号</th><th>メモ</th></tr></thead><tbody>' +
         pts.map((p) => '<tr><td class="num"><b>' + esc(p['ゲーム内スコア']) + '</b></td><td>' + esc(p['サーバー']) + '</td><td>' + esc(p['1st']) + '</td><td style="color:' + ((p['選手枠'] || p['得点側'])[0] === '自' ? 'var(--own)' : 'var(--opp)') + ';font-weight:700">' + esc(p['選手枠'] || p['得点側'] + 'の得点') + '</td><td>' + esc(p['欄']) + '</td><td>' + esc(p['記入どおり']) + '</td><td class="muted">' + esc(p['メモ']) + '</td></tr>').join('') +
         '</tbody></table></div>';
     });
-    h += '</div>';
+    if (!only) h += '</div>';
     h += '<div class="card stack"><b>スコア用紙の写真</b><div class="photos" id="photos"></div>' +
       '<label class="btn no-print" style="display:flex;align-items:center;justify-content:center">写真を追加する<input type="file" id="photoIn" accept="image/*" multiple hidden></label><div class="muted no-print" id="photoMsg"></div></div>';
     h += '<div class="acts no-print"><button class="btn" id="aPrint">印刷・PDF</button><button class="btn" id="aEdit">この試合を直す</button><button class="btn" id="aDel" style="color:#B91C1C">この試合を削除</button></div>';
@@ -162,6 +164,7 @@ async function openMatch(id) {
     };
     $('aPrint').onclick = () => window.print();
     $('aEdit').onclick = async () => {
+      if (m['入力元'] === '手入力') { location.href = 'count.html?id=' + encodeURIComponent(id); return; }
       if (!confirm('この試合を入力画面で開き直します。直したら、もう一度「記録を確定して送る」を押してください。')) return;
       try { await api('reopenMatch', { id }); location.href = 'score.html?resume=' + encodeURIComponent(id); } catch (e) { alert(e.message); }
     };

@@ -2,8 +2,8 @@
 :root {
   --bg: #F4F6F8; --surface: #FFFFFF; --line: #E2E8F0; --line2: #CBD5E1;
   --ink: #0F172A; --dim: #475569;
-  --own: #1D4ED8; --own-bg: #EFF6FF; --own-line: #BFDBFE; --own-dark: #1E3A8A;
-  --opp: #C2410C; --opp-bg: #FFF7ED; --opp-line: #FED7AA; --opp-dark: #7C2D12;
+  --own: #0A62E0; --own-bg: #EBF3FE; --own-line: #B6D3FA; --own-dark: #073E8E;
+  --opp: #12940F; --opp-bg: #EAF6E9; --opp-line: #B2DEB0; --opp-dark: #0A5A08;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 body { margin: 0; background: var(--bg); color: var(--ink); font-family: 'Noto Sans JP', system-ui, sans-serif; font-size: 15px; }
@@ -24,7 +24,7 @@ a { color: var(--own); }
 .btn:disabled { opacity: .45; cursor: default; }
 .icon-btn { width: 44px; height: 44px; border-radius: 10px; border: 1px solid var(--line2); background: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; cursor: pointer; text-decoration: none; color: var(--ink); }
 .seg { display: grid; gap: 6px; }
-.seg button { height: 44px; border-radius: 10px; border: 1px solid var(--line2); background: #fff; cursor: pointer; }
+.seg button { height: 44px; padding: 0 2px; border-radius: 10px; border: 1px solid var(--line2); background: #fff; cursor: pointer; }
 .seg button.on { background: var(--own); border-color: var(--own); color: #fff; font-weight: 700; }
 .seg.opp button.on { background: var(--opp); border-color: var(--opp); }
 .seg.ink button.on { background: var(--ink); border-color: var(--ink); }
@@ -56,6 +56,15 @@ a { color: var(--own); }
 .kpi b { font-size: 22px; font-family: Inter, 'Noto Sans JP', sans-serif; }
 .kpi small { color: var(--dim); font-size: 12px; }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; }
+/* 団体戦 */
+.tierow { display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: 10px; }
+.tiestep { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; text-align: center; font-size: 20px; }
+.tiestep .icon-btn { font-size: 20px; }
+.seg.tienos { grid-template-columns: repeat(3, minmax(0, 1fr)) 1px repeat(2, minmax(0, 1fr)); }
+.tienos span { background: var(--line2); } .tienos button { font-size: 18px; padding: 0; } .tienos button.used:not(.on) { background: #E2E8F0; color: var(--dim); }
+.tiehead { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.tieslot { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; }
+.tieslot > b { font-size: 20px; line-height: 1; } .tieslot.cur { border: 2px solid var(--own); background: var(--own-bg); }
 h2.sec { font-size: 15px; margin: 6px 0 0; }
 .print-only { display: none; }
 

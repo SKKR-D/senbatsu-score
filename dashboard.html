@@ -11,8 +11,15 @@
   .res-w { color: var(--own); font-weight: 700; } .res-l { color: var(--opp); font-weight: 700; }
   .ml { font-size: 12px; color: var(--dim); }
   .nw { white-space: nowrap; }
-  .rec td { vertical-align: top; } .rec td.tot { background: #EEF4FF; } .rec td.who { padding-top: 12px; font-size: 15px; border-bottom: 2px solid var(--own); }
-  .rec tbody { break-inside: avoid; }
+  .rec td small { display: block; font-size: 11px; color: var(--dim); font-weight: 400; }
+  .rec td.tot { background: var(--own-bg); font-weight: 700; }
+  .person { break-inside: avoid; margin-top: 12px; } .person .who { font-size: 15px; border-bottom: 2px solid var(--own); padding: 4px 2px; } .mates { font-size: 13px; padding: 6px 8px; } .person summary { font-size: 13px; color: var(--own); cursor: pointer; padding: 8px; min-height: 36px; }
+  .pairs td:first-child, .pairs th:first-child { min-width: 92px; } .pairs:not(.one) td:last-child { min-width: 210px; }
+  #ties { scroll-margin-top: 70px; } .ties { align-items: start; } .tiecard { break-inside: avoid; } .tiescore { font-size: 26px; font-weight: 700; line-height: 1.1; white-space: nowrap; }
+  .tieline { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto 32px; gap: 6px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line); color: var(--ink); text-decoration: none; font-size: 14px; }
+  .tiehead + .tieline { margin-top: 6px; } .tieline > b:first-child { font-size: 17px; } .tieline small { display: block; font-size: 12px; color: var(--dim); } .tieline .sc { font-size: 17px; white-space: nowrap; } .tieline > b:last-child { text-align: right; }
+  .tiewait { border-top: 1px solid var(--line); padding: 8px 0; display: flex; flex-direction: column; gap: 8px; color: #B33030; font-size: 14px; font-weight: 700; } .tiewait .btn { display: inline-flex; align-items: center; text-decoration: none; color: var(--ink); }
+  .tieprac { margin-top: 6px; padding: 5px 8px; border-radius: 8px; background: #F1F5F9; font-size: 12px; font-weight: 700; color: var(--dim); }
 </style>
 </head>
 <body>
@@ -28,6 +35,7 @@
 </div>
 
 <script src="common.js"></script>
+<script src="tie-core.js"></script>
 <script src="analysis-core.js"></script>
 <script src="report.js"></script>
 <script>
@@ -36,42 +44,86 @@ let DB = null, MASTER = null;
 
 function pick(o, f) { const s = STA.analyze(DB, o, f); return s; }
 
-/** 選手ごとの戦績（何日目に、だれと組んで何勝何敗か）。ミーティングで、選抜ノートの発表と照らし合わせる */
+const zen = TIE.zen;
+const wl = (r) => zen(r.win) + '勝' + zen(r.lose) + '敗' + (r.stop ? '（打切' + zen(r.stop) + '）' : '');
+const isOfficial = (m) => TIE.official(m.tourType, m.round, m.internal);
+
+/** 団体戦：対戦ごとのまとめ。①〜③でチームの勝敗を決め、④からは練習試合扱い */
+function tieCards(list, tour) {
+  const by = {};
+  list.forEach((m) => {
+    const t = TIE.parse(m.round);
+    if (!t || m.internal) return;
+    const team = t.team || '岩手', g = by[m.gender + '|' + team] = by[m.gender + '|' + team] || { gender: m.gender, team, ties: {} }, k = m.date + '|' + String(t.tie).padStart(2, '0');
+    (g.ties[k] = g.ties[k] || { date: m.date, tie: t.tie, list: [] }).list.push({ m, no: t.no });
+  });
+  const teams = Object.keys(by).sort((a, b) => a.localeCompare(b, 'ja')).map((k) => by[k]);
+  if (!teams.length) return '';
+  const two = TIE.stopsAtTwo(tour['大会名']), can = (MASTER.can || []).indexOf('count') >= 0;
+  let h = '<h2 class="sec" id="ties">団体戦の結果</h2><div class="grid2 ties">';
+  teams.forEach((g) => {
+    const all = { win: 0, lose: 0, stop: 0 };
+    let cards = '';
+    Object.keys(g.ties).sort().forEach((k) => {
+      const x = g.ties[k], c = TIE.count(x.list.map((y) => ({ no: y.no, result: y.m.result })));
+      x.list.sort((a, b) => a.no - b.no);
+      const none = [1, 2, 3].filter((n) => !c.has[n]), done = c.win >= 2 ? 'win' : c.lose >= 2 ? 'lose' : none.length ? '' : 'stop';
+      const wait = none.length && !(two && done && none.length === 1);   // 都道府県対抗は、２点先取で③がなくてもよい
+      if (done) all[done]++;
+      const opps = x.list.map((y) => y.m.oppTeam).filter((n, i, a) => n && a.indexOf(n) === i), dup = Object.keys(c.has).filter((n) => c.has[n] > 1);
+      const row = (y) => {
+        const m = y.m, stop = m.result === '打ち切り', won = m.result === '勝';
+        return '<a class="tieline" href="matches.html?id=' + encodeURIComponent(m.id) + '"><b>' + TIE.circ(y.no) + '</b><span><b>' + esc(REP.sideNames(m, '自')) + '</b><small>対 ' + esc(REP.sideNames(m, '相')) + '　' + (m.row['入力元'] === '紙' ? '用紙' : m.row['入力元'] === '手入力' ? '手入力' : 'スマホ') + '</small></span><b class="num sc">' + TIE.scoreText(m.score, m.result) + '</b><b class="' + (stop ? '' : won ? 'res-w' : 'res-l') + '">' + (stop ? '打切' : won ? '勝' : '負') + '</b></a>';
+      };
+      const link = (n) => 'tour=' + encodeURIComponent(tour['大会ID']) + '&date=' + encodeURIComponent(x.date) + '&gender=' + encodeURIComponent(g.gender) + '&max=' + (x.list[0].m.maxG || 5) + '&opp=' + encodeURIComponent(opps[0] || '') + '&round=' + encodeURIComponent(TIE.format({ team: g.team, tie: x.tie, no: n }));
+      cards += '<div class="card tiecard"><div class="tiehead"><div><div class="ml">' + esc(x.date.replace(/^\d+\/0?(\d+)\/0?(\d+)$/, '$1/$2')) + '　' + zen(x.tie) + 'つ目の対戦</div><div style="font-size:16px;font-weight:700">対 ' + esc(opps.join('／') || '（相手チーム名なし）') + '</div></div>' +
+        '<div style="text-align:right"><div class="num tiescore ' + (done === 'win' ? 'res-w' : done === 'lose' ? 'res-l' : '') + '">' + TIE.scoreText(c.win + '-' + c.lose, done === 'win' ? '勝' : done === 'lose' ? '負' : '打ち切り') + '</div><b class="' + (done === 'win' ? 'res-w' : done === 'lose' ? 'res-l' : 'ml') + '" style="font-size:13px">' + (done === 'win' ? '勝ち' : done === 'lose' ? '負け' : done ? '決着なし' : '途中') + (done && wait ? '（' + none.map(TIE.circ).join('') + 'がまだ）' : '') + '</b></div></div>' +
+        (opps.length > 1 ? '<div class="err">相手チーム名がそろっていません。試合を開いて確かめてください。</div>' : '') +
+        (dup.length ? '<div class="err">' + dup.map(TIE.circ).join('') + 'が２つ以上入っています。番号の書き間違いがないか確かめてください。</div>' : '') +
+        x.list.filter((y) => y.no <= 3).map(row).join('') +
+        (wait ? none.map((n) => '<div class="tiewait"><div><b>' + TIE.circ(n) + '</b>　記録がまだ入っていません</div>' + (can ? '<div class="no-print"><a class="btn small" href="count.html?' + link(n) + '">ゲームカウントだけ入れる</a></div>' : '') + '</div>').join('') : '') +
+        (x.list.some((y) => y.no > 3) ? '<div class="tieprac">ここから練習試合扱い（チームの勝敗に入れない）</div>' + x.list.filter((y) => y.no > 3).map(row).join('') : '') + '</div>';
+    });
+    h += '<div class="stack"><div class="row" style="justify-content:space-between;padding:0 4px"><b>' + esc(g.team) + '（' + esc(g.gender) + '）</b><b>' + zen(all.win) + '勝' + zen(all.lose) + '敗' + (all.stop ? '（決着なし' + zen(all.stop) + '）' : '') + '</b></div>' + cards + '</div>';
+  });
+  return h + '</div>';
+}
+
+/** 選手ごとの戦績（公式戦・練習試合・全部）。ミーティングで、選抜ノートの戦績と照らし合わせる */
 function dayRecords(entries, tid) {
   // 何日目かは、男女それぞれ、この大会で試合を記録した日の順に数える
   const days = {};
   DB.matches.filter((m) => m.tourId === tid).forEach((m) => { const d = days[m.gender] = days[m.gender] || []; if (d.indexOf(m.date) < 0) d.push(m.date); });
   Object.values(days).forEach((d) => d.sort());
-  const people = {};
+  const zero = () => ({ win: 0, lose: 0, stop: 0 }), people = {};
   entries.forEach((x) => {
-    const ss = (x.m.single ? ['A'] : ['A', 'B']).map((c) => x.side + c);
+    const ss = (x.m.single ? ['A'] : ['A', 'B']).map((c) => x.side + c), kind = isOfficial(x.m) ? 'off' : 'pra';
     ss.forEach((s, i) => {
       const me = x.m.slots[s];
       if (!me) return;
       const mate = x.m.single ? null : x.m.slots[ss[1 - i]];
-      const key = x.m.single ? 'S' : mate ? mate.id : '?', name = x.m.single ? 'シングルス' : mate ? mate.name + 'と組んで' : 'ペアの記録なし';
-      const p = people[me.id] = people[me.id] || { name: me.name, no: Number(me.no) || 999, gender: x.m.gender, days: {}, all: {} };
-      [p.days[x.m.date] = p.days[x.m.date] || {}, p.all].forEach((box) => {
-        const r = box[key] = box[key] || { name, win: 0, lose: 0, stop: 0 };
-        if (x.won === null) r.stop++; else if (x.won) r.win++; else r.lose++;
-      });
+      const key = x.m.single ? 'S' : mate ? mate.id : '?', name = x.m.single ? 'シングルス' : mate ? mate.name + 'と' : 'ペアの記録なし';
+      const p = people[me.id] = people[me.id] || { name: me.name, no: Number(me.no) || 999, gender: x.m.gender, days: {}, all: { off: zero(), pra: zero(), sum: zero() }, mates: {}, list: [] };
+      const d = p.days[x.m.date] = p.days[x.m.date] || { off: zero(), pra: zero(), sum: zero() }, r = p.mates[key] = p.mates[key] || Object.assign({ name }, zero());
+      const f = x.won === null ? 'stop' : x.won ? 'win' : 'lose';
+      [d[kind], d.sum, p.all[kind], p.all.sum, r].forEach((b) => { b[f]++; });
+      p.list.push({ x, mate: x.m.single ? '' : mate ? mate.name : '', kind });
     });
   });
-  const wl = (r) => r.win + '勝' + r.lose + '敗' + (r.stop ? '（打切' + r.stop + '）' : '');
-  const zen = (n) => n < 10 ? String.fromCharCode(0xFF10 + n) : String(n);
-  const line = (label, sub, box, cls) => {
-    const list = Object.values(box), sum = list.reduce((a, r) => ({ win: a.win + r.win, lose: a.lose + r.lose, stop: a.stop + r.stop }), { win: 0, lose: 0, stop: 0 });
-    return '<td class="nw ' + cls + '">' + label + (sub ? '<div class="ml">' + esc(sub) + '</div>' : '') + '</td><td class="' + cls + '">' +
-      list.map((r) => '<div>' + esc(r.name) + '　<span class="nw">' + wl(r) + '</span></div>').join('') + '</td><td class="n ' + cls + '"><b class="nw">' + wl(sum) + '</b></td>';
+  const short = (d) => d.replace(/^\d+\/0?(\d+)\/0?(\d+)$/, '$1/$2') || '日付なし';
+  const line = (label, b, cls) => '<tr><td class="nw ' + cls + '">' + label + '</td>' + ['off', 'pra', 'sum'].map((k) => '<td class="n ' + cls + '">' + (k === 'sum' ? '<b>' + wl(b[k]).replace('（', '<small>（').replace('）', '）</small>') + '</b>' : wl(b[k]).replace('（', '<small>（').replace('）', '）</small>')) + '</td>').join('') + '</tr>';
+  const match = (p, y) => {
+    const m = y.x.m, os = y.x.side === '自' ? '相' : '自', sc = m.score.split('-'), t = TIE.parse(m.round);
+    return '<tr><td class="nw">' + esc(short(m.date)) + '</td><td>' + esc(t ? '団体 ' + zen(t.tie) + 'の' + TIE.circ(t.no) : m.round) + '</td><td>' + esc(y.mate || '（シングルス）') + '</td><td>' + esc(REP.sideNames(m, os)) + '（' + esc(m.internal ? 'チーム内' : m.oppTeam) + '）</td><td class="n">' + TIE.scoreText(y.x.side === '自' ? m.score : sc[1] + '-' + sc[0], m.result) + ' ' + (y.x.won === null ? '打切' : y.x.won ? '勝' : '負') + '</td><td class="nw">' + (y.kind === 'off' ? '公式戦' : '練習試合') + '</td></tr>';
   };
-  return '<div class="card" id="dayRecords"><b>選手ごとの戦績（日ごと・ペアごと）</b><div class="muted">ミーティングで、選抜ノートの戦績と照らし合わせるための表です。日の数え方は、この大会で試合を記録した日の順です。</div>' +
-    '<div class="tablebox"><table class="tbl rec"><thead><tr><th>日</th><th>ペアごとの勝敗</th><th class="n">計</th></tr></thead>' +
+  return '<div class="card" id="dayRecords"><b>選手ごとの戦績（公式戦・練習試合）</b><div class="muted">ミーティングで、選抜ノートに書いた数と照らし合わせるための表です。公式戦は、種別が「公式戦」の大会の試合です。団体戦の④からと、チーム内の試合は、練習試合に入れます。日の数え方は、この大会で試合を記録した日の順です。</div>' +
     Object.keys(people).map((id) => people[id]).sort((a, b) => a.no - b.no).map((p) => {
       const ds = Object.keys(p.days).sort(), many = (days[p.gender] || []).length > 1;
-      const rows = ds.map((d) => line(many ? zen(days[p.gender].indexOf(d) + 1) + '日目' : '', d.replace(/^\d+\/0?(\d+)\/0?(\d+)$/, '$1/$2') || '日付なし', p.days[d], ''));
-      if (ds.length > 1) rows.push(line('<b>合計</b>', '', p.all, 'tot'));
-      return '<tbody>' + '<tr><td colspan="3" class="who"><b>' + esc(p.name) + '</b></td></tr>' + rows.map((r) => '<tr>' + r + '</tr>').join('') + '</tbody>';
-    }).join('') + '</table></div></div>';
+      return '<section class="person"><div class="who"><b>' + esc(p.name) + '</b></div><div class="tablebox"><table class="tbl rec"><thead><tr><th>日</th><th class="n">公式戦</th><th class="n">練習試合</th><th class="n">全部</th></tr></thead><tbody>' +
+        ds.map((d) => line((many ? zen(days[p.gender].indexOf(d) + 1) + '日目 ' : '') + '<span class="ml">' + esc(short(d)) + '</span>', p.days[d], '')).join('') + (ds.length > 1 ? line('<b>合計</b>', p.all, 'tot') : '') + '</tbody></table></div>' +
+        '<div class="mates">ペアごと：' + Object.values(p.mates).map((r) => '<span class="nw">' + esc(r.name) + '　' + wl(r) + '</span>').join('、') + '</div>' +
+        '<details class="no-print"><summary>試合ごとの結果</summary><div class="tablebox"><table class="tbl"><thead><tr><th>日</th><th>回戦</th><th>ペア</th><th>相手</th><th class="n">スコア</th><th>区分</th></tr></thead><tbody>' + p.list.map((y) => match(p, y)).join('') + '</tbody></table></div></details></section>';
+    }).join('') + '</div>';
 }
 
 function render() {
@@ -97,6 +149,8 @@ function render() {
 
   const k = (label, val, sub) => '<div class="kpi"><span>' + label + '</span><b>' + val + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>';
   if (nInt) h += '<div class="card muted">チーム内の試合 ' + nInt + ' 試合は、ペアと選手の成績には入れ、チーム全体の数字（下の勝敗・取得率・チームの傾向）には入れていません。</div>';
+  const nPra = inTour.filter((m) => { const x = TIE.parse(m.round); return x && x.no > 3 && !m.internal; }).length;
+  if (nPra) h += '<div class="card muted">下の勝敗と率には、団体戦の④からの試合（練習試合扱い）' + zen(nPra) + '試合も入っています。</div>';
   if (own.matches.length) h += '<div class="kpis">' +
     k('試合', own.matches.length, own.win + '勝' + own.lose + '敗') +
     k('勝率', STA.pct(own.win, own.win + own.lose), '') +
@@ -105,6 +159,8 @@ function render() {
     k('サーブ率', STA.pct(own.firstIn, own.served), own.firstIn + '/' + own.served) +
     k('決め球 P / ミス M', own.P + ' / ' + own.M, 'P−M ' + (own.P - own.M > 0 ? '+' : '') + (own.P - own.M)) + '</div>';
   else h += '<div class="card muted">他チームとの試合はありません。</div>';
+
+  h += tieCards(inTour, Object.assign({ '大会ID': tid }, t));
 
   // ペア（シングルスは１人）ごと
   const groups = {};
@@ -115,7 +171,7 @@ function render() {
     if (!groups[key]) groups[key] = { ids, single: m.single, names: sl.map((s) => m.slots[s].name).join('・'), list: [] };
     groups[key].list.push(x);
   });
-  h += '<div class="card"><b>ペアの成績</b><div class="tablebox"><table class="tbl"><thead><tr><th>ペア</th><th class="n">勝敗</th><th class="n">ゲーム取得率</th><th class="n">ポイント取得率</th><th class="n">1st</th><th class="n">P</th><th class="n">M</th><th>試合</th></tr></thead><tbody>';
+  h += '<div class="card"><b>ペアの成績</b><div class="tablebox"><table class="tbl pairs"><thead><tr><th>ペア</th><th class="n">勝敗</th><th class="n">ゲーム取得率</th><th class="n">ポイント取得率</th><th class="n">1st</th><th class="n">P</th><th class="n">M</th><th>試合</th></tr></thead><tbody>';
   Object.values(groups).sort((a, b) => b.list.length - a.list.length).forEach((g) => {
     const s = g.single ? pick({ kind: 'player', ids: g.ids, label: g.names }, Object.assign({ type: 'S' }, filter)) : pick({ kind: 'pair', ids: g.ids, label: g.names }, filter);
     const link = g.single ? 'analysis.html?player=' + encodeURIComponent(g.ids[0]) : 'analysis.html?pair=' + encodeURIComponent(g.ids.join(','));
@@ -131,7 +187,7 @@ function render() {
   // 選手ごと
   const pids = {};
   entries.forEach((x) => (x.m.single ? [x.side + 'A'] : [x.side + 'A', x.side + 'B']).forEach((s) => { if (x.m.slots[s]) pids[x.m.slots[s].id] = x.m.slots[s]; }));
-  h += '<div class="card"><b>選手の成績</b><div class="tablebox"><table class="tbl"><thead><tr><th>選手</th><th class="n">試合</th><th class="n">勝敗</th><th class="n">P</th><th class="n">M</th><th class="n">P−M</th><th class="n">1st</th><th class="n">DF</th><th class="n">SA</th><th class="n">RA</th><th class="n">Rm</th><th class="n">2Rm</th></tr></thead><tbody>';
+  h += '<div class="card"><b>選手の成績</b><div class="tablebox"><table class="tbl pairs one"><thead><tr><th>選手</th><th class="n">試合</th><th class="n">勝敗</th><th class="n">P</th><th class="n">M</th><th class="n">P−M</th><th class="n">1st</th><th class="n">DF</th><th class="n">SA</th><th class="n">RA</th><th class="n">Rm</th><th class="n">2Rm</th></tr></thead><tbody>';
   Object.keys(pids).map((id) => pick({ kind: 'player', ids: [id], label: pids[id].name }, filter))
     .sort((a, b) => (Number(DB.players[a.subject.ids[0]] && DB.players[a.subject.ids[0]]['番号']) || 999) - (Number(DB.players[b.subject.ids[0]] && DB.players[b.subject.ids[0]]['番号']) || 999))
     .forEach((s) => {
@@ -153,6 +209,7 @@ function render() {
   h += '<div class="card"><b>試合一覧</b>' + REP.matchList({ matches: entries.filter((x) => x.side === '自') }) + '</div>';
   h += '<div class="row no-print" style="flex-wrap:wrap"><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none;color:var(--ink)" href="analysis.html?team=own&tour=' + encodeURIComponent(tid) + '">この大会をくわしく分析する</a><button class="btn" id="csvPts">ポイントの記録をCSVで保存</button></div>';
   $('result').innerHTML = h;
+  if (location.hash === '#ties' && $('ties')) { $('ties').scrollIntoView(); history.replaceState(null, '', location.pathname + location.search); }
   $('csvPts').onclick = () => REP.pointsCsv([{ matches: entries }], (t['大会名'] || '大会') + '_ポイント記録.csv');
 }
 
